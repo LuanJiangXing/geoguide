@@ -103,7 +103,7 @@ const BODY_OVERLAP_BUDGET = 6;
 
 function contributors() {
   const list = [];
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i < 25; i++) {
     list.push({ user_id: 'u' + i, username: LONG_NAME, avatar_url: '', count: 50, countries: THREE.slice() });
   }
   return list;
@@ -112,12 +112,13 @@ function contributors() {
 // Mixed fixture: one node per behaviour under test, then fillers.
 function mixedContributors() {
   const list = contributors();
-  const set = (i, count, countries, avatar) => {
-    list[i] = { user_id: 'u' + i, username: LONG_NAME, avatar_url: avatar || '', count: count, countries: countries };
+  const set = (i, count, countries, avatar, title, tier) => {
+    list[i] = { user_id: 'u' + i, username: LONG_NAME, avatar_url: avatar || '', count: count, countries: countries,
+                equipped_title: title || null, equipped_tier: tier || null };
   };
-  set(0, 2, THREE, AVATAR_OK);                              // cap 1  + ready avatar
-  set(1, 5, THREE, AVATAR_DEAD);                            // cap 2  + failed avatar
-  set(2, 20, THREE);                                        // cap 3
+  set(0, 2, THREE, AVATAR_OK, 'goat:canada', 'tier:pioneer'); // cap 1  + ready avatar + GOAT crown & pioneer tier
+  set(1, 5, THREE, AVATAR_DEAD, null, 'tier:explorer');       // cap 2  + failed avatar + explorer tier
+  set(2, 20, THREE, null, 'mastermind', null);                // cap 3  + mastermind star
   set(3, 50, ['canada']);                                   // 1 country < cap 3
   set(4, 50, ['canada', 'hawaii']);                         // 2 countries < cap 3
   set(5, 50, ['canada', 'ghostland', 'paraguay']);          // unknown id dropped
@@ -675,6 +676,20 @@ const SAMPLE_CYCLE = async function (arg) {
       hotStyles.length === 2 && hotRing.length > 0 &&
       hotRing.every(function (r) { return near(r.x, n0.cx, 1.5) && near(r.y, n0.cy, 1.5); }),
       'styles=' + JSON.stringify(hotStyles) + ' n=' + hotRing.length);
+
+    const hoverTitle = await page.evaluate(function () {
+      return document.getElementById('constellation-canvas').title;
+    });
+    check('A29b hover tooltip formats equipped title and tier',
+      hoverTitle.indexOf('Canada GOAT · Pioneer') !== -1,
+      'title=' + hoverTitle);
+
+    const infoPanelText = await page.evaluate(function () {
+      return document.getElementById('constellation-info-panel').textContent;
+    });
+    check('A29c constellation info panel reflects 25 contributors',
+      infoPanelText.indexOf('The 25 contributors') !== -1,
+      'info=' + infoPanelText.replace(/\s+/g, ' ').trim());
 
     // --- 12. worst-case name-box overlap (mixed fixture)
     // R2 widened every name box to a shared allowance. The sweep that first

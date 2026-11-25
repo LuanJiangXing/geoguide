@@ -87,15 +87,47 @@ function findOverlappingRegions(regions, lat, lng, excludeId) {
   return ids;
 }
 
-function getCountryBounds(countryId) {
+function getCountryBounds(countryId, regions) {
   var c = (window._countryMap || {})[countryId];
-  if (c) return [c.bounds_sw, c.bounds_ne];
-  return [[-34.5, 17.0], [-22.5, 32.5]]; // fallback: South Africa
+  if (c && c.bounds_sw && c.bounds_ne) return [c.bounds_sw, c.bounds_ne];
+
+  // 动态尝试从所属 regions 中计算真实外包矩形
+  var regList = regions || window._allRegions;
+  if (Array.isArray(regList)) {
+    var minLat = Infinity, maxLat = -Infinity, minLng = Infinity, maxLng = -Infinity;
+    var found = false;
+    regList.forEach(function(r) {
+      if ((r.region || r.country_id) === countryId && r.geojson) {
+        var coords = r.geojson.coordinates;
+        function walk(arr) {
+          if (!Array.isArray(arr) || arr.length === 0) return;
+          if (typeof arr[0] === 'number' && typeof arr[1] === 'number') {
+            var lng = arr[0], lat = arr[1];
+            if (lat < minLat) minLat = lat;
+            if (lat > maxLat) maxLat = lat;
+            if (lng < minLng) minLng = lng;
+            if (lng > maxLng) maxLng = lng;
+            found = true;
+          } else {
+            for (var i = 0; i < arr.length; i++) walk(arr[i]);
+          }
+        }
+        walk(coords);
+      }
+    });
+    if (found && minLat <= maxLat && minLng <= maxLng) {
+      return [[minLat, minLng], [maxLat, maxLng]];
+    }
+  }
+
+  // 全球中性兜底，杜绝写死特定国家经纬度
+  return [[-60.0, -180.0], [85.0, 180.0]];
 }
 
 /**
  * 初始化 Leaflet 地图
  * @param {string} elementId
+ * @param {Array} [initialBounds]
  * @returns {L.Map}
  */
 function initMap(elementId, initialBounds) {
@@ -109,8 +141,9 @@ function initMap(elementId, initialBounds) {
     ];
     opts.zoom = 5; // fallback zoom — fitBounds will correct this
   } else {
-    opts.center = [-28.6, 25.0];
-    opts.zoom = 6;
+    // 中性全球居中，不再写死南非
+    opts.center = [20.0, 0.0];
+    opts.zoom = 2;
   }
   const map = L.map(elementId, opts);
 
@@ -202,8 +235,10 @@ function pointPinIcon(colors) {
 function renderRegions(map, regions) {
   const colorMap = assignRegionColors(regions);
 
-  // 悬停管理器：单次绑定 map 级 mousemove，regions 引用随渲染更新
-  _hoverRegions = regions;
+  // 悬停管理器：单次绑定 map 级 mousemove，regions 引用优先保留全量数组
+  _hoverRegions = (window._allRegions && window._allRegions.length >= regions.length)
+    ? window._allRegions
+    : regions;
   if (!map._hoverManagerBound) {
     map._hoverManagerBound = true;
     map.on('mousemove', onMapHoverMove);
@@ -211,13 +246,26 @@ function renderRegions(map, regions) {
     map.on('moveend', onMapMoveEnd);
   }
   regions.forEach(function(region) {
+    if (_polygonLayers && _polygonLayers.has(region.id)) {
+      var existingLayer = _polygonLayers.get(region.id);
+      var prevRegion = existingLayer._region;
+      if (prevRegion && prevRegion !== region) {
+        if (prevRegion._countryVisible === false) region._countryVisible = false;
+        if (prevRegion._scopeVisible === false) region._scopeVisible = false;
+        if (prevRegion._searchVisible === false) region._searchVisible = false;
+        if (prevRegion._activeDotLatLngs) region._activeDotLatLngs = prevRegion._activeDotLatLngs;
+      }
+      existingLayer._region = region;
+      return;
+    }
     const feature = geometryLayer(region.geojson, region);
     if (!feature) return;
     const colors = colorMap[region.id];
 
     var lw = computeLineWeight(map);
+    var geoLayer = null;
 
-    const geoLayer = L.geoJSON(feature, {
+    geoLayer = L.geoJSON(feature, {
       style: function(feat) {
         var fl = feat.geometry && feat.geometry.type === 'LineString';
         if (fl) {
@@ -299,7 +347,8 @@ function renderRegions(map, regions) {
                   });
                   // Only add to map if this region is currently visible and
                   // not collapsed to a dot
-                  if (featureArrowsVisible(map, feat, region)) {
+                  var curRegion = (geoLayer && geoLayer._region) || region;
+                  if (featureArrowsVisible(map, feat, curRegion)) {
                     arrowDecorator.addTo(map);
                   }
                   layer._arrowDecorator = arrowDecorator;
@@ -348,7 +397,9 @@ function renderRegions(map, regions) {
         // 这里只保留 click —— Leaflet 命中测试仍保证点中的是最上层形状。
         interactiveLayer.on({
           click: function(e) {
-            handleRegionClick(region, regions, e);
+            var curRegion = (geoLayer && geoLayer._region) || region;
+            var curRegions = window._allRegions || _hoverRegions || regions;
+            handleRegionClick(curRegion, curRegions, e);
           }
         });
 
@@ -370,7 +421,11 @@ function renderRegions(map, regions) {
             });
             // 悬停同样由 map 级管理器驱动（Point/MultiPoint 走 nearGeometry 邻近判定）
             dot.on({
-              click: function(e) { handleRegionClick(region, regions, e); }
+              click: function(e) {
+                var curRegion = (geoLayer && geoLayer._region) || region;
+                var curRegions = window._allRegions || _hoverRegions || regions;
+                handleRegionClick(curRegion, curRegions, e);
+              }
             });
             layer._dot = dot;
           }
@@ -532,26 +587,34 @@ function hoverDotStroke(region) {
   return stroke;
 }
 
+function isRegionVisible(region) {
+  return !!region && region._countryVisible !== false && region._scopeVisible !== false && region._searchVisible !== false;
+}
+
 /**
- * 刷新单个 region 的圆点可见性：仅当 region 可见（国家 + 搜索均未隐藏）
+ * 刷新单个 region 的圆点可见性：仅当 region 可见（国家/范围/搜索均未隐藏）
  * 且屏幕外接框对角线足够小时显示，否则移除。
  * @param {L.Map} map
  * @param {L.GeoJSON} geoLayer — 含 _dot 与 _region 引用
  */
 function refreshRegionDot(map, geoLayer) {
   const region = geoLayer._region;
-  const visible = region && region._countryVisible !== false && region._searchVisible !== false;
+  const visible = isRegionVisible(region);
   geoLayer.eachLayer(function(l) {
     const dot = l._dot;
-    if (!dot) return;
+    const isPointLike = l._isPoint || (l.feature && l.feature.geometry && l.feature.geometry.type === 'MultiPoint');
+    if (!dot) {
+      if (!visible && isPointLike) setPointVisible(l, false);
+      return;
+    }
     if (!visible) {
       map.removeLayer(dot);
       untrackActiveDot(region, dot);
-      if (l._isPoint) setPointVisible(l, false);
+      if (isPointLike) setPointVisible(l, false);
       return;
     }
     let collapsed;
-    if (l._isPoint) {
+    if (isPointLike) {
       collapsed = map.getZoom() <= POINT_DOT_ZOOM;
     } else {
       const feat = l.feature;
@@ -565,36 +628,41 @@ function refreshRegionDot(map, geoLayer) {
         applyDotHover(dot, hoverDotStroke(region));
       }
       trackActiveDot(region, dot);
-      if (l._isPoint) setPointVisible(l, false);
+      if (isPointLike) setPointVisible(l, false);
     } else {
       map.removeLayer(dot);
       untrackActiveDot(region, dot);
-      if (l._isPoint) setPointVisible(l, true);
+      if (isPointLike) setPointVisible(l, true);
     }
   });
 }
 
 /**
- * 显隐 Point 图钉（marker）：同时处理 opacity 与 pointer-events，
+ * 显隐 Point / MultiPoint 图钉（marker）：同时处理 opacity 与 pointer-events，
  * 避免收成圆点后透明的图钉仍拦截点击（marker pane 在 overlay pane 之上）。
  */
 function setPointVisible(marker, show) {
-  marker.setOpacity(show ? 1 : 0);
-  var pe = marker.getElement && marker.getElement();
-  if (pe) pe.style.pointerEvents = show ? 'auto' : 'none';
+  if (!marker) return;
+  if (typeof marker.setOpacity === 'function') {
+    marker.setOpacity(show ? 1 : 0);
+    var pe = marker.getElement && marker.getElement();
+    if (pe) pe.style.pointerEvents = show ? 'auto' : 'none';
+  } else if (typeof marker.eachLayer === 'function') {
+    marker.eachLayer(function(child) { setPointVisible(child, show); });
+  }
 }
 
 /**
- * 箭头装饰器是否应显示：国家 + 搜索均可见，且该 feature 未缩成圆点。
+ * 箭头装饰器是否应显示：国家 + 范围 + 搜索均可见，且该 feature 未缩成圆点。
  * 与 refreshRegionDot 共用 DOT_THRESHOLD_PX 阈值，并按单个 feature 外接框判断，
  * 保证多几何提交（region.geojson 为数组）里小 feature 缩成点时箭头同步消失，
  * 而不是被整个 region 的合并外接框拖住导致圆点与箭头同时出现。
  * @param {L.Map} map
  * @param {object} feat — 单个 GeoJSON feature（含 geometry）
- * @param {object} region — 所属 region（用于国家/搜索可见性判定）
+ * @param {object} region — 所属 region（用于国家/范围/搜索可见性判定）
  */
 function featureArrowsVisible(map, feat, region) {
-  if (region._countryVisible === false || region._searchVisible === false) return false;
+  if (!isRegionVisible(region)) return false;
   var diagPx = (feat && feat.geometry) ? geometryScreenDiagonalPx(map, feat.geometry) : null;
   return diagPx == null || diagPx >= DOT_THRESHOLD_PX;
 }
@@ -788,7 +856,8 @@ function regionsAtPoint(regions, lat, lng) {
   var p = map.latLngToContainerPoint([lat, lng]);
   for (var i = 0; i < regions.length; i++) {
     var r = regions[i];
-    if (r._countryVisible === false || r._searchVisible === false) continue;
+    if (r._searchVisible === false) continue;
+    if (r._scopeVisible === false) continue;
     if (!r.geojson) continue;
     if (regionContainsPoint(r, lat, lng) || nearGeometry(r, lat, lng, map, 12) || dotAtPoint(r, p) || pinAtPoint(r, p)) {
       hit.push(r);
@@ -1116,10 +1185,16 @@ function repositionOverlapTabs() {
   if (!container || container.hidden) return;
   if (!modal || modal.hidden) return;
   var rect = modal.getBoundingClientRect();
+  var tabsH = container.offsetHeight || 42;
   container.style.left = rect.left + 'px';
   container.style.right = Math.max(0, window.innerWidth - rect.right) + 'px';
-  container.style.top = rect.top + 'px';
-  container.style.transform = 'translateY(-100%)';
+  if (rect.top < tabsH + 4) {
+    container.style.top = Math.max(4, rect.top) + 'px';
+    container.style.transform = 'none';
+  } else {
+    container.style.top = rect.top + 'px';
+    container.style.transform = 'translateY(-100%)';
+  }
   // 条子的宽窄刚刚变了 —— 箭头显隐取决于 track 的 scrollWidth/clientWidth，必须重算。
   // 放在这里而不是别处：只有这里同时保证了「容器不 hidden」和「left/right 已落定」。
   if (_overlapTabsState.scrollUpdate) _overlapTabsState.scrollUpdate();
@@ -1168,6 +1243,7 @@ function showOverlapTabs(regions, overlapIds, currentId) {
       flagImg.src = f.indexOf('http') === 0 ? f : 'https://flagcdn.com/w80/' + f + '.png';
       flagImg.alt = '';
       flagImg.setAttribute('aria-hidden', 'true');
+      flagImg.decoding = 'async';
       btn.appendChild(flagImg);
     }
 
@@ -1295,11 +1371,11 @@ function updateCountryMetaEntry(regions, countryId) {
   }
   if (empty) empty.hidden = has;
   if (!has) {
-    if (textEl) textEl.textContent = 'No country-wide META yet.';
+    if (textEl) textEl.textContent = 'No country-wide meta yet';
     if (linkEl) {
-      linkEl.textContent = 'Share your META~';
-      // 带上国家预选，别让用户落到一个空白提交页再自己选一遍。
-      linkEl.href = '/submit?country=' + encodeURIComponent(countryId || '');
+      linkEl.textContent = 'Add Country Guide →';
+      // 带上国家预选与 scope=country，直接落到「整个国家」提交模式。
+      linkEl.href = '/submit?country=' + encodeURIComponent(countryId || '') + '&scope=country';
     }
   }
   wrap.hidden = false;
@@ -1317,6 +1393,11 @@ function openRegionById(id) {
     if (_hoverRegions[i].id === id) { region = _hoverRegions[i]; break; }
   }
   if (!region) return false;
+
+  var targetCid = region.region || region.country_id;
+  if (targetCid && typeof syncActiveCountryTab === 'function') {
+    syncActiveCountryTab(targetCid, _hoverRegions);
+  }
 
   openModal(region);
   if (region.scope === 'country') {
@@ -1373,13 +1454,48 @@ window._openRegionById = openRegionById;
 })();
 
 /**
+ * 当前激活的国家/地区
+ */
+let _activeRegion = null;
+if (typeof window !== 'undefined') {
+  window._getActiveRegion = function() { return _activeRegion; };
+}
+
+/**
+ * 跨国交互时联动同步底栏国家 Tab 高亮、顶栏 Meta 攻略与贡献者预取
+ */
+function syncActiveCountryTab(countryId, regions) {
+  if (!countryId || countryId === _activeRegion) return;
+  _activeRegion = countryId;
+  if (typeof window !== 'undefined') window._activeRegion = countryId;
+  if (typeof closeContributorsPanel === 'function') closeContributorsPanel();
+  if (window._selectedContributors && window._selectedContributors.country_id !== countryId) {
+    window._selectedContributors = null;
+    document.dispatchEvent(new CustomEvent('contribfilter:change'));
+  }
+  document.querySelectorAll('.country-tab').forEach(function(btn) {
+    btn.classList.toggle('is-active', btn.dataset.region === countryId);
+  });
+  if (typeof updateCountryMetaEntry === 'function') {
+    updateCountryMetaEntry(regions || _hoverRegions || window._allRegions || [], countryId);
+  }
+  if (typeof window._prefetchContributors === 'function') {
+    window._prefetchContributors(countryId);
+  }
+  document.dispatchEvent(new CustomEvent('countrychange', {
+    detail: { country: countryId, regions: regions || _hoverRegions || window._allRegions || [] }
+  }));
+}
+
+/**
  * 处理点击某个 region（形状或圆点）：比较篮 / 打开详情（重叠时挂标签栏）。
  * @param {object} region
  * @param {Array} regions
  * @param {L.LeafletMouseEvent} e
  */
 function handleRegionClick(region, regions, e) {
-  if (region._countryVisible === false || region._searchVisible === false) return;
+  if (region._searchVisible === false) return;
+  if (region._scopeVisible === false) return;
   L.DomEvent.stopPropagation(e);
   if (window._compareBasket && window._compareBasket.getSlots().length > 0) {
     window._compareBasket.add(region);
@@ -1390,6 +1506,10 @@ function handleRegionClick(region, regions, e) {
   var overlapping = [region.id].concat(
     findOverlappingRegions(regions, rawLat, rawLng, region.id)
   );
+
+  var targetCid = region.region || region.country_id;
+  if (targetCid) syncActiveCountryTab(targetCid, regions);
+
   // 始终打开默认（最上层）条目；切换只通过标签栏（不再顺序循环）
   openModal(region);
   if (overlapping.length > 1) {
@@ -1400,16 +1520,11 @@ function handleRegionClick(region, regions, e) {
 }
 
 /**
- * 当前激活的国家/地区
- */
-let _activeRegion = null;
-
-/**
  * 初始化国家切换标签栏
  * @param {Array} regions
  * @param {string} defaultRegion — 默认显示的国家，如 "south-africa"
  */
-function initCountryTabs(regions, defaultRegion) {
+function initCountryTabs(regions, defaultRegion, skipUrlSync, skipFitBounds) {
   const bar = document.getElementById('country-bar');
   bar.innerHTML = '';
 
@@ -1449,6 +1564,7 @@ function initCountryTabs(regions, defaultRegion) {
       flagImg.alt = '';
       flagImg.setAttribute('aria-hidden', 'true');
       flagImg.loading = 'lazy';
+      flagImg.decoding = 'async';
       btn.appendChild(flagImg);
     }
 
@@ -1457,7 +1573,13 @@ function initCountryTabs(regions, defaultRegion) {
     btn.appendChild(label);
 
     btn.dataset.region = id;
-    btn.addEventListener('click', function() { switchCountry(regions, id); });
+    btn.addEventListener('click', function() {
+      if (typeof window._onCountryTabClick === 'function') {
+        window._onCountryTabClick(id);
+      } else {
+        switchCountry(regions, id);
+      }
+    });
     bar.appendChild(btn);
 
     if (id === defaultRegion) {
@@ -1475,7 +1597,7 @@ function initCountryTabs(regions, defaultRegion) {
 
   setupCountryScroll(bar);
 
-  switchCountry(regions, _activeRegion || defaultRegion);
+  switchCountry(regions, _activeRegion || defaultRegion, skipUrlSync, skipFitBounds);
 }
 
 /**
@@ -1539,88 +1661,29 @@ function setupCountryScroll(bar) {
 /**
  * 切换国家
  */
-function switchCountry(regions, regionName) {
+function switchCountry(regions, regionName, skipUrlSync, skipFitBounds) {
+  if (typeof clearHover === 'function') clearHover();
   _activeRegion = regionName;
+  if (typeof window !== 'undefined') window._activeRegion = regionName;
   if (typeof closeContributorsPanel === 'function') closeContributorsPanel();
 
   // 进入国家即预取贡献者数据，使贡献者面板打开时无需再请求
   if (typeof window._prefetchContributors === 'function') window._prefetchContributors(regionName);
 
   // 同步 URL（replaceState 不增加历史记录，避免回退时逐国跳转）
-  var url = new URL(window.location);
-  url.searchParams.set('country', regionName);
-  window.history.replaceState(null, '', url.toString());
+  if (!skipUrlSync && window.history && window.history.replaceState) {
+    var url = new URL(window.location);
+    url.searchParams.set('country', regionName);
+    window.history.replaceState(null, '', url.toString());
+  }
 
   // 更新标签样式
   document.querySelectorAll('.country-tab').forEach(function(btn) {
     btn.classList.toggle('is-active', btn.dataset.region === regionName);
   });
 
-  // 更新地图可见性
-  regions.forEach(function(r) {
-    const visible = (r.region === regionName);
-    r._countryVisible = visible;
-    const layer = _polygonLayers.get(r.id);
-    if (layer) {
-      const searchVisible = r._searchVisible !== false;
-      const show = visible && searchVisible;
-      layer.eachLayer(function(l) {
-        if (l._isPoint) {
-          l.setOpacity(show ? 1 : 0);
-          var pe = l.getElement && l.getElement();
-          if (pe) pe.style.pointerEvents = show ? 'auto' : 'none';
-          return; // 点无 arrow decorator / click target / _path
-        }
-        var feat = l.feature;
-        var isLine = feat && feat.geometry && feat.geometry.type === 'LineString';
-        if (isLine) {
-          l.setStyle({
-            opacity: show ? 1 : 0,
-            pointerEvents: show ? 'auto' : 'none'
-          });
-        } else {
-          l.setStyle({
-            opacity: show ? 1 : 0,
-            fillOpacity: show ? 0.52 : 0,
-            pointerEvents: show ? 'auto' : 'none'
-          });
-        }
-        // Toggle arrow decorator visibility (country + search visible and not
-        // collapsed to a dot)
-        if (l._arrowDecorator) {
-          if (featureArrowsVisible(window._geoguideMap, l.feature, r)) {
-            l._arrowDecorator.addTo(window._geoguideMap);
-          } else {
-            window._geoguideMap.removeLayer(l._arrowDecorator);
-          }
-        }
-        // Force pointer-events on the SVG element itself — Leaflet's
-        // setStyle silently ignores pointerEvents, so without this
-        // hidden regions still show a pointer cursor on hover.
-        //
-        // 线是例外：可见细线**永远**不能接指针事件。线另有一条 28px 宽的不可见
-        // clickTarget 负责命中，只有它带 leaflet-interactive（pointer 光标）和
-        // click 处理器。可见线在 DOM 里压在那条 clickTarget 上面（先加靶、后加线），
-        // 一旦给它 auto，指针正好压住线时就被它抢走 —— 它没有那些 class 和处理器，
-        // 于是光标退回容器继承来的 grab，点击也无人响应。
-        // 多边形的可见路径自己就是点击层，所以那条分支保持原样。
-        var pathEl = l._path;
-        if (pathEl) {
-          pathEl.style.pointerEvents = (show && !isLine) ? 'auto' : 'none';
-        }
-        // Toggle invisible click target for LineStrings
-        if (l._clickTarget) {
-          if (show) {
-            l._clickTarget.addTo(window._geoguideMap);
-          } else {
-            window._geoguideMap.removeLayer(l._clickTarget);
-          }
-        }
-      });
-      refreshRegionDot(window._geoguideMap, layer);
-    }
-
-  });
+  // 更新地图可见性（联动国家范围切换开关与搜索/标签筛选）
+  updateAllRegionLayersVisibility(regions, regionName);
 
   // 清除贡献者筛选（范围限定当前国家），并重新应用搜索/标签筛选
   if (window._selectedContributors) {
@@ -1629,8 +1692,8 @@ function switchCountry(regions, regionName) {
   }
 
   // 适配地图视图到当前国家
-  var bounds = getCountryBounds(regionName);
-  if (window._geoguideMap) {
+  var bounds = getCountryBounds(regionName, regions);
+  if (!skipFitBounds && window._geoguideMap) {
     window._geoguideMap.fitBounds(bounds, { padding: [20, 20] });
   }
 
@@ -1646,3 +1709,89 @@ function switchCountry(regions, regionName) {
   // 里，是个条件触发，拿它当「国家已切换」的信号会在多数情况下静默丢事件。
   document.dispatchEvent(new CustomEvent('countryfilter:change', { detail: { country: regionName } }));
 }
+
+/**
+ * 统一同步单个 region 图层的几何、图钉、箭头、隐形点击热区与小圆点可见性。
+ * 由 updateAllRegionLayersVisibility（国家范围）和 search.js（搜索/标签/贡献者）共用，
+ * 避免两条路径各自维护导致 _clickTarget / _path.pointerEvents / _dot 漂移。
+ */
+function setRegionLayerVisibility(region, layer, show) {
+  if (!layer) return;
+  var map = window._geoguideMap;
+  layer.eachLayer(function(l) {
+    var feat = l.feature;
+    var geomType = feat && feat.geometry && feat.geometry.type;
+    if (l._isPoint || geomType === 'MultiPoint') {
+      setPointVisible(l, show);
+      return;
+    }
+    var isLine = geomType === 'LineString';
+    if (typeof l.setStyle === 'function') {
+      if (isLine) {
+        l.setStyle({ opacity: show ? 1 : 0 });
+      } else {
+        l.setStyle({ opacity: show ? 1 : 0, fillOpacity: show ? 0.52 : 0 });
+      }
+    }
+    if (l._arrowDecorator) {
+      if (show && map && featureArrowsVisible(map, feat, region)) {
+        l._arrowDecorator.addTo(map);
+      } else if (map) {
+        map.removeLayer(l._arrowDecorator);
+      }
+    }
+    if (l._path) {
+      l._path.style.pointerEvents = (show && !isLine) ? 'auto' : 'none';
+    }
+    if (l._clickTarget) {
+      if (show && map) {
+        l._clickTarget.addTo(map);
+      } else if (map) {
+        map.removeLayer(l._clickTarget);
+      }
+    }
+  });
+  if (map) {
+    refreshRegionDot(map, layer);
+  }
+}
+window.setRegionLayerVisibility = setRegionLayerVisibility;
+
+/**
+ * 根据当前国家范围模式（全量漫游 vs 仅当前国家）及搜索/标签过滤，更新所有区域图层的可见性
+ * @param {Array} [regions] 可选，默认使用 window._allRegions
+ * @param {string} [activeCountry] 可选，默认使用 window._activeRegion
+ */
+function updateAllRegionLayersVisibility(regions, activeCountry) {
+  var list = regions || window._allRegions || [];
+  var currentCountry = activeCountry || window._activeRegion;
+  var scope = (window.__countryScope && typeof window.__countryScope.get === 'function')
+    ? window.__countryScope.get()
+    : 'all';
+
+  var isCurrentOnly = (scope === 'current');
+
+  list.forEach(function(r) {
+    var cid = r.region || r.country_id;
+    var scopeVisible = !isCurrentOnly || (cid === currentCountry);
+    r._scopeVisible = scopeVisible;
+    r._countryVisible = scopeVisible;
+
+    var layer = _polygonLayers && _polygonLayers.get(r.id);
+    if (!layer) return;
+
+    var show = isRegionVisible(r);
+    setRegionLayerVisibility(r, layer, show);
+  });
+}
+window.updateAllRegionLayersVisibility = updateAllRegionLayersVisibility;
+
+window.applyCountryScope = function() {
+  if (typeof clearHover === 'function') clearHover();
+  var regs = window._allRegions || [];
+  updateAllRegionLayersVisibility(regs, window._activeRegion);
+  var searchInput = document.getElementById('search-input');
+  if (typeof applyFilters === 'function') {
+    applyFilters(regs, searchInput ? searchInput.value : '');
+  }
+};

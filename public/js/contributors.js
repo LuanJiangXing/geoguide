@@ -19,22 +19,35 @@ function buildContribPanel() {
   var header = document.createElement('div');
   header.className = 'contrib-panel__header';
 
-  var titleWrap = document.createElement('div');
   var title = document.createElement('div');
   title.className = 'contrib-panel__title';
-  title.textContent = 'Contributors';
-  var subtitle = document.createElement('div');
-  subtitle.className = 'contrib-panel__subtitle';
-  titleWrap.appendChild(title);
-  titleWrap.appendChild(subtitle);
+  var titleText = document.createElement('span');
+  titleText.textContent = 'Contributors';
+  var flagImg = document.createElement('img');
+  flagImg.className = 'contrib-panel__flag';
+  flagImg.decoding = 'async';
+  flagImg.hidden = true;
+  var countryFallback = document.createElement('span');
+  countryFallback.className = 'contrib-panel__country-fallback';
+  countryFallback.hidden = true;
+  flagImg.onerror = function() {
+    flagImg.hidden = true;
+    countryFallback.hidden = false;
+  };
+  title.appendChild(titleText);
+  title.appendChild(flagImg);
+  title.appendChild(countryFallback);
 
   var closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
   closeBtn.className = 'contrib-panel__close';
   closeBtn.setAttribute('aria-label', 'Close contributors panel');
-  closeBtn.innerHTML = '&times;';
+  closeBtn.innerHTML = typeof geoguideIconSvg === 'function'
+    ? geoguideIconSvg('close')
+    : '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>';
   closeBtn.addEventListener('click', closeContributorsPanel);
 
-  header.appendChild(titleWrap);
+  header.appendChild(title);
   header.appendChild(closeBtn);
 
   var actions = document.createElement('div');
@@ -125,17 +138,20 @@ function positionContribPanel() {
   _contribPanel.style.maxHeight = '';
   var natural = _contribPanel.offsetHeight;
 
-  var desired = 8;
+  var nav = document.querySelector('.nav');
+  var minTop = nav ? Math.max(8, Math.ceil(nav.getBoundingClientRect().bottom) + 8) : 8;
+
+  var desired = minTop;
   var btn = document.querySelector('.map-contrib-btn');
   if (btn) {
     var r = btn.getBoundingClientRect();
     // **中线对齐按钮中线**，不是顶部对齐。此前用 `r.top`：面板从按钮顶端往下铺，矮面板看着像
     // 挂在按钮下面，高面板又整块偏下 —— 无论哪种，面板与按钮都不成一条视觉轴。
-    desired = Math.max(8, Math.min(r.top + r.height / 2 - natural / 2, vh - 8));
+    desired = Math.max(minTop, Math.min(r.top + r.height / 2 - natural / 2, vh - 8));
     _contribPanel.style.left = (r.right + 8) + 'px';
   }
 
-  var top = Math.max(8, Math.min(desired, vh - natural - 8));
+  var top = Math.max(minTop, Math.min(desired, vh - natural - 8));
   _contribPanel.style.top = top + 'px';
   _contribPanel.style.maxHeight = (vh - top - 8) + 'px';
 }
@@ -159,8 +175,23 @@ function openContributorsPanel(countryId) {
   }
   _contribOpenCountry = countryId;
 
-  var subtitle = _contribPanel.querySelector('.contrib-panel__subtitle');
-  subtitle.textContent = getCountryName(countryId);
+  var cName = getCountryName(countryId);
+  var rec = (window._countryMap || {})[countryId];
+  var flagImg = _contribPanel.querySelector('.contrib-panel__flag');
+  var countryFallback = _contribPanel.querySelector('.contrib-panel__country-fallback');
+  if (flagImg && countryFallback) {
+    countryFallback.textContent = cName;
+    if (rec && rec.flag) {
+      flagImg.src = 'https://flagcdn.com/w40/' + rec.flag.toLowerCase() + '.png';
+      flagImg.alt = cName;
+      flagImg.title = cName;
+      flagImg.hidden = false;
+      countryFallback.hidden = true;
+    } else {
+      flagImg.hidden = true;
+      countryFallback.hidden = false;
+    }
+  }
 
   var list = _contribPanel.querySelector('.contrib-panel__list');
 
@@ -299,20 +330,40 @@ function renderContributors(list, contributors, countryId) {
     name.className = 'contrib-panel__name';
     name.textContent = c.username;
 
+    if (c.equipped_title && typeof window.parseTitle === 'function') {
+      var pt = window.parseTitle(c.equipped_title);
+      if (pt) {
+        var badge = document.createElement('span');
+        badge.className = 'contrib-panel__title-badge contrib-panel__title-badge--' + pt.type;
+        badge.title = pt.tooltip || pt.name;
+        if (pt.type === 'crown') {
+          badge.innerHTML = '<svg viewBox="0 0 40 28" width="16" height="11" fill="none"><path d="M4 21L7 9L15 15L20 4L25 15L33 9L36 21Z" fill="#d4af37" stroke="#5c3f07" stroke-width="1.5"/><rect x="3" y="20.5" width="34" height="6.5" rx="1.5" fill="#694605"/></svg>';
+        } else if (pt.type === 'star') {
+          badge.innerHTML = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none"><circle cx="12" cy="12" r="10.5" fill="#2d2a26" stroke="#d4af37" stroke-width="1.5"/><polygon points="12,2 14,9.5 22,12 14.5,14 12,22 10,14.5 2,12 9.5,10" fill="#d4af37"/></svg>';
+        } else if (pt.type === 'compass') {
+          badge.innerHTML = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none"><circle cx="12" cy="12" r="10.5" fill="#fcfaf7" stroke="#8c6221" stroke-width="1.5"/><polygon points="12,4 14.5,12 12,11" fill="#c62828"/><polygon points="12,20 14.5,12 12,13" fill="#546e7a"/></svg>';
+        } else if (pt.type === 'pioneer') {
+          badge.innerHTML = '<svg viewBox="0 0 32 32" width="13" height="13" fill="none"><circle cx="16" cy="16" r="12" fill="#1b3320" stroke="#d4af37" stroke-width="1.8"/><polygon points="16,8 18,14 24,16 18,18 16,24 14,18 8,16 14,14" fill="#fae17d"/></svg>';
+        }
+        name.appendChild(badge);
+      }
+    }
+
     var count = document.createElement('span');
     count.className = 'contrib-panel__count';
     count.textContent = c.count + (c.count === 1 ? ' submission' : ' submissions');
-    if (c.note) {
-      var marker = document.createElement('span');
-      marker.className = 'contrib-panel__note-marker';
-      marker.textContent = ' ▸';
-      marker.title = 'Has a note';
-      count.appendChild(marker);
-    }
 
     row.appendChild(filterBtn);
     row.appendChild(name);
     row.appendChild(count);
+
+    row.addEventListener('click', function(e) {
+      if (e.target.closest && e.target.closest('.contrib-panel__note')) return;
+      if (e.target.closest && e.target.closest('.contrib-panel__note-toggle')) return;
+      if (_contribMouseDownTarget && _contribMouseDownTarget.closest && _contribMouseDownTarget.closest('.contrib-panel__note')) return;
+      if (window.getSelection && window.getSelection().toString().trim().length > 0) return;
+      toggleContribFilter(c, countryId);
+    });
 
     if (c.note) {
       var noteDiv = document.createElement('div');
@@ -344,14 +395,23 @@ function renderContributors(list, contributors, countryId) {
         e.stopPropagation();
       });
 
-      row.appendChild(noteDiv);
-      row.addEventListener('click', function(e) {
-        if (e.target.closest && e.target.closest('.lang-toggle')) return;
-        if (e.target.closest && e.target.closest('.contrib-panel__note')) return;
-        if (_contribMouseDownTarget && _contribMouseDownTarget.closest && _contribMouseDownTarget.closest('.contrib-panel__note')) return;
-        if (window.getSelection && window.getSelection().toString().trim().length > 0) return;
-        noteDiv.hidden = !noteDiv.hidden;
+      var noteToggle = document.createElement('button');
+      noteToggle.type = 'button';
+      noteToggle.className = 'contrib-panel__note-toggle';
+      noteToggle.textContent = '▸';
+      noteToggle.title = 'Toggle contributor note';
+      noteToggle.setAttribute('aria-label', 'Toggle note for ' + c.username);
+      noteToggle.setAttribute('aria-expanded', 'false');
+      noteToggle.addEventListener('click', function(e) {
+        e.stopPropagation();
+        var nextHidden = !noteDiv.hidden;
+        noteDiv.hidden = nextHidden;
+        noteToggle.textContent = nextHidden ? '▸' : '▾';
+        noteToggle.setAttribute('aria-expanded', nextHidden ? 'false' : 'true');
       });
+      count.appendChild(noteToggle);
+
+      row.appendChild(noteDiv);
     }
 
     list.appendChild(row);

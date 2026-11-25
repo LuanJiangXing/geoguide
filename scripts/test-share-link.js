@@ -104,14 +104,13 @@ check('modal.js defines modal__share-btn in headerDiv',
   modalSrc.includes("shareBtn.className = 'icon-btn modal__share-btn'"),
   true);
 
-check('modal.js shareBtn calls copyToClipboard and buildExploreShareUrl',
-  modalSrc.includes('copyToClipboard(buildExploreShareUrl(shareBtn._region)') ||
-  modalSrc.includes('copyToClipboard(buildExploreShareUrl('),
+check('modal.js shareBtn calls copyWithFeedback and buildExploreShareUrl',
+  modalSrc.includes('copyWithFeedback(shareBtn, buildExploreShareUrl(shareBtn._region)'),
   true);
 
-check('modal.js shareBtn shows instant ✓ copied feedback',
-  modalSrc.includes("shareBtn.title = 'Link copied!'") &&
-  modalSrc.includes('✓'),
+check('utils.js copyWithFeedback shows instant ✓ copied feedback',
+  utilsSrc.includes("btn.title = 'Link copied!'") &&
+  utilsSrc.includes('✓'),
   true);
 
 check('modal.js openModal syncs country alongside region to replaceState',
@@ -167,9 +166,8 @@ check('profile.html renderFavorites adds shareBtn with geoguideIconSvg("share")'
   profileSrc.includes("review-btn--share"),
   true);
 
-check('profile.html shareBtn calls copyToClipboard and toggles checkmark feedback',
-  profileSrc.includes("copyToClipboard(buildExploreShareUrl(r)") &&
-  profileSrc.includes("✓"),
+check('profile.html shareBtn calls copyWithFeedback for checkmark feedback',
+  profileSrc.includes("copyWithFeedback(shareBtn, buildExploreShareUrl(r)"),
   true);
 
 // -------------------------------------------------------------
@@ -208,11 +206,11 @@ const firstStyleVer = (fs.readFileSync(path.join(ROOT, 'public', htmlFiles[0]), 
 for (const file of htmlFiles) {
   const content = fs.readFileSync(path.join(ROOT, 'public', file), 'utf8');
   check(`${file} has consistent style.css?v=${firstStyleVer}`, content.includes(`style.css?v=${firstStyleVer}`));
-  check(`${file} has utils.js?v=28`, content.includes('utils.js?v=28'));
+  check(`${file} has utils.js?v=30`, content.includes('utils.js?v=30'));
 }
 
 const exploreContent = fs.readFileSync(path.join(ROOT, 'public', 'explore.html'), 'utf8');
-check('explore.html has modal.js?v=59', exploreContent.includes('modal.js?v=59'));
+check('explore.html has modal.js?v=65', exploreContent.includes('modal.js?v=65'));
 
 // -------------------------------------------------------------
 // Summary

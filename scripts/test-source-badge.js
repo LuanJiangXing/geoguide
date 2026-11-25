@@ -377,9 +377,11 @@ async function installRoutes(context) {
   await page.waitForTimeout(400);
   const blocked = submitPostCount === before;
   const afterSubmit = await page.evaluate(function () {
+    const dlg = document.querySelector('dialog.gg-dialog[open]');
+    const msgEl = dlg && dlg.querySelector('.gg-dialog__message');
     return {
       status: document.getElementById('source-status').textContent,
-      feedback: document.getElementById('form-feedback').textContent
+      feedback: msgEl ? msgEl.textContent : ''
     };
   });
   check('C15 javascript: shows ✗ on submit attempt', afterSubmit.status === '✗');

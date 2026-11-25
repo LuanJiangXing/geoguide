@@ -17,13 +17,43 @@ function escapeHtml(str) {
  */
 var countryNames = {};
 
+if (typeof window !== 'undefined') {
+  try {
+    var cached = localStorage.getItem('geoguide_countries_cache');
+    if (cached) {
+      var cachedMap = JSON.parse(cached);
+      if (cachedMap && typeof cachedMap === 'object' && Object.keys(cachedMap).length > 0) {
+        window._countryMap = cachedMap;
+        Object.keys(cachedMap).forEach(function(k) { countryNames[k] = cachedMap[k].name; });
+      }
+    }
+  } catch (_) {}
+
+  window._countriesReadyPromise = new Promise(function(resolve) {
+    if (window._countryMap && Object.keys(window._countryMap).length > 0) {
+      resolve(window._countryMap);
+    } else {
+      var onReady = function(e) {
+        window.removeEventListener('countries-ready', onReady);
+        resolve(e.detail || window._countryMap || {});
+      };
+      window.addEventListener('countries-ready', onReady);
+      // 兜底超时避免网络异常时永远挂起
+      setTimeout(function() {
+        window.removeEventListener('countries-ready', onReady);
+        resolve(window._countryMap || {});
+      }, 500);
+    }
+  });
+}
+
 (function loadCountries() {
   if (typeof window === 'undefined') return;
-  fetch('/api/countries')
-    .then(function(r) {
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      return r.json();
-    })
+  var req = window.__homeDataCore || fetch('/api/countries').then(function(r) {
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  });
+  req
     .then(function(data) {
       var map = {};
       (data.countries || []).forEach(function(c) {
@@ -40,7 +70,10 @@ var countryNames = {};
       });
       // If API returned empty (table exists but has no rows), use fallback
       if (Object.keys(map).length === 0) throw new Error('Empty countries response');
-      window._countryMap = map;
+      if (!window._countryMap) window._countryMap = map;
+      try {
+        localStorage.setItem('geoguide_countries_cache', JSON.stringify(map));
+      } catch (_) {}
       // Dispatch event so dependent modules know data is ready
       window.dispatchEvent(new CustomEvent('countries-ready', { detail: map }));
     })
@@ -48,6 +81,7 @@ var countryNames = {};
       console.error('Failed to load countries:', err);
       // No hardcoded fallback — every hardcoded list we've had went stale.
       // Downstream code degrades gracefully with countryNames[cid] || cid.
+      window.dispatchEvent(new CustomEvent('countries-ready', { detail: {} }));
     });
 })();
 
@@ -66,6 +100,72 @@ function sortCountryIds(map) {
 }
 
 /**
+ * 解析 Explore 页面初始国家：
+ * 1. 优先校验 requestedCountry 是否合法（存在于 countryMap 中，或在 regions 中有数据，且非禁用）。
+ * 2. 若 requestedCountry 合法，直接使用；
+ * 3. 若非法或未提供，动态选取有效国家中收录 META 数量最多者作为默认国家（数量并列时按 sort_order 升序，再按字母序）；
+ * 4. 返回 { country: string, isFallback: boolean }。
+ *
+ * @param {object} countryMap — window._countryMap
+ * @param {Array} regions — normalizeRecords(liveSubmissions)
+ * @param {string} requestedCountry — URL searchParams 中的 country 参数
+ * @returns {{ country: string, isFallback: boolean }}
+ */
+function resolveDefaultCountry(countryMap, regions, requestedCountry) {
+  var map = countryMap || (typeof window !== 'undefined' ? window._countryMap : null) || {};
+  var counts = {};
+  if (Array.isArray(regions)) {
+    regions.forEach(function(r) {
+      var cid = r.region || r.country_id;
+      if (cid) counts[cid] = (counts[cid] || 0) + 1;
+    });
+  }
+
+  function isCountryActive(c) {
+    if (!c) return true;
+    if (c.active === 0 || c.active === false || c.active === '0') return false;
+    return true;
+  }
+
+  // 候选国家：从 countryMap 取活跃国家；若在 regions 中出现但也未显式被禁用的，补入候选集
+  var candidates = Object.keys(map).filter(function(id) {
+    return isCountryActive(map[id]);
+  });
+
+  Object.keys(counts).forEach(function(cid) {
+    if (candidates.indexOf(cid) === -1) {
+      if (isCountryActive(map[cid])) {
+        candidates.push(cid);
+      }
+    }
+  });
+
+  if (candidates.length === 0) {
+    return { country: requestedCountry || '', isFallback: true };
+  }
+
+  // 排序：收录数降序 -> sort_order 升序 -> 字母序
+  candidates.sort(function(a, b) {
+    var countA = counts[a] != null ? counts[a] : ((map[a] && map[a].region_count) || 0);
+    var countB = counts[b] != null ? counts[b] : ((map[b] && map[b].region_count) || 0);
+    if (countB !== countA) return countB - countA;
+
+    var orderA = map[a] && map[a].sort_order != null ? map[a].sort_order : 999;
+    var orderB = map[b] && map[b].sort_order != null ? map[b].sort_order : 999;
+    if (orderA !== orderB) return orderA - orderB;
+
+    return a.localeCompare(b);
+  });
+
+  // 校验用户请求的国家是否属于候选集合
+  if (requestedCountry && candidates.indexOf(requestedCountry) !== -1) {
+    return { country: requestedCountry, isFallback: false };
+  }
+
+  return { country: candidates[0], isFallback: true };
+}
+
+/**
  * Build a Google Maps Street View embed URL.
  * @param {object} sv — { lat, lng, heading, pitch, fov }
  * @param {string} apiKey
@@ -74,9 +174,11 @@ function sortCountryIds(map) {
 function buildStreetViewUrl(sv, apiKey) {
   var fov = Number(sv.fov) || 90;
   if (fov < 10 || fov > 100) fov = 90;  // Google Embed API requires 10-100
-  // A specific panorama ID (e.g. a historical capture) wins over coordinates.
-  var target = sv.pano
-    ? '&pano=' + encodeURIComponent(sv.pano)
+  // A specific panorama ID (e.g. a historical capture) wins over coordinates if valid.
+  // Google Maps pano IDs are at least 20 characters (standard 22-char base64 or 44-char photosphere).
+  var hasPano = sv.pano && typeof sv.pano === 'string' && sv.pano.trim().length >= 20;
+  var target = hasPano
+    ? '&pano=' + encodeURIComponent(sv.pano.trim())
     : '&location=' + encodeURIComponent(sv.lat + ',' + sv.lng);
   return 'https://www.google.com/maps/embed/v1/streetview'
     + '?key=' + encodeURIComponent(apiKey)
@@ -104,7 +206,10 @@ function extractPanoId(link) {
   // explicit panoid= / pano= query params
   if (!m) m = link.match(/[?&](?:panoid|pano)=([^&]+)/);
   if (!m || !m[1]) return null;
-  try { return decodeURIComponent(m[1]); } catch (e) { return m[1]; }
+  var pano = null;
+  try { pano = decodeURIComponent(m[1]).trim(); } catch (e) { pano = m[1].trim(); }
+  if (pano && pano.length >= 20) return pano;
+  return null;
 }
 
 /**
@@ -487,7 +592,8 @@ var GEOGUIDE_ICONS = {
   restore:  '<path d="M5.6 8.4A8 8 0 1 1 4 13.6"/><path d="M4.8 3.6v5.2h5.2"/>',
   download: '<path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19.2h14"/>',
   share:    '<path d="M4 17v-1a5 5 0 0 1 5-5h8"/><polyline points="13 7 17 11 13 15"/>',
-  logout:   '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>'
+  logout:   '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>',
+  close:    '<path d="M18 6L6 18M6 6l12 12"/>'
 };
 
 /**
@@ -504,6 +610,31 @@ function geoguideIconSvg(kindOrPaths) {
   return '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none"'
     + ' stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'
     + paths + '</svg>';
+}
+
+/**
+ * 统一的图标按钮工厂函数。
+ * 供 Profile 收藏/笔记、Review 后台、Explore 弹窗等共用，避免各处重复拼接 DOM 与无障碍属性。
+ */
+function createIconButton(options) {
+  var opts = options || {};
+  var el = document.createElement(opts.href ? 'a' : 'button');
+  if (opts.href) {
+    el.href = opts.href;
+  } else {
+    el.type = 'button';
+  }
+  var baseClass = opts.baseClass !== undefined ? opts.baseClass : 'ghost-icon-btn';
+  var cls = baseClass;
+  if (opts.danger && baseClass === 'ghost-icon-btn') cls += ' ghost-icon-btn--danger';
+  if (opts.className) cls += (cls ? ' ' : '') + opts.className;
+  el.className = cls;
+  var label = opts.label || opts.title || '';
+  if (opts.title || label) el.title = opts.title || label;
+  if (label) el.setAttribute('aria-label', label);
+  if (opts.icon) el.innerHTML = geoguideIconSvg(opts.icon);
+  if (typeof opts.onClick === 'function') el.addEventListener('click', opts.onClick);
+  return el;
 }
 
 /**
@@ -728,6 +859,32 @@ function copyToClipboard(text, onSuccess, onError) {
 }
 
 /**
+ * 复制文本并在触发按钮上展示 1 秒的绿色 ✓ 微反馈。
+ * 统一 Explore 详情弹窗与 Profile 收藏卡片的分享复制交互。
+ */
+function copyWithFeedback(btn, text, defaultTitle) {
+  if (!btn) return;
+  var title = defaultTitle || btn.title || 'Copy link';
+  var origHtml = btn._origCopyHtml || btn.innerHTML;
+  btn._origCopyHtml = origHtml;
+  clearTimeout(btn._copyFeedbackTimer);
+  copyToClipboard(text, function() {
+    btn.innerHTML = '<span style="font-size:14px;font-weight:bold;color:var(--feedback-green,var(--status-approved,#2e7d32));">✓</span>';
+    btn.title = 'Link copied!';
+    btn._copyFeedbackTimer = setTimeout(function() {
+      btn.innerHTML = origHtml;
+      btn.title = title;
+    }, 1000);
+  }, function() {
+    btn.title = 'Failed to copy';
+    btn._copyFeedbackTimer = setTimeout(function() {
+      btn.innerHTML = origHtml;
+      btn.title = title;
+    }, 1000);
+  });
+}
+
+/**
  * 解析标签字符串，支持 "Category:Tag" 与纯 "Tag" 格式。
  * @param {string} t
  * @returns {{ category: string|null, name: string }}
@@ -758,6 +915,544 @@ function formatTagFull(t) {
   return p.category ? (p.category + ': ' + p.name) : p.name;
 }
 
+/**
+ * 统一原生 <dialog> 弹窗体系（Window.GeoUI）。
+ * 基于浏览器原生 Top Layer、Esc 关闭、焦点锁定与归还，零外部依赖。
+ */
+var GeoUI = (function() {
+  var _uid = 0;
+
+  var ICON_PATHS = {
+    success: '<circle cx="12" cy="12" r="9"/><path d="M8.5 12.5l2.3 2.3 4.8-5.2"/>',
+    warning: '<path d="M12 3.5L2.8 19.5h18.4L12 3.5z"/><line x1="12" y1="10" x2="12" y2="14"/><circle cx="12" cy="17" r="0.6" fill="currentColor"/>',
+    danger: '<circle cx="12" cy="12" r="9"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/>',
+    info: '<circle cx="12" cy="12" r="9"/><line x1="12" y1="11" x2="12" y2="16"/><circle cx="12" cy="8" r="0.6" fill="currentColor"/>'
+  };
+
+  function isPointerOutsideDialog(e, dialog) {
+    var rect = dialog.getBoundingClientRect();
+    return e.clientX < rect.left || e.clientX > rect.right ||
+      e.clientY < rect.top || e.clientY > rect.bottom;
+  }
+
+  function modal(options) {
+    var opts = options || {};
+    var dismissible = opts.dismissible !== false;
+    var variant = opts.variant || 'default';
+    var actions = Array.isArray(opts.actions) && opts.actions.length > 0
+      ? opts.actions
+      : [{ id: 'ok', label: 'OK', variant: 'primary', autofocus: true }];
+
+    return new Promise(function(resolve) {
+      _uid += 1;
+      var titleId = 'gg-dialog-title-' + _uid;
+      var descId = 'gg-dialog-desc-' + _uid;
+      var settled = false;
+      var resolvedValue = null;
+
+      var dialog = document.createElement('dialog');
+      dialog.className = 'gg-dialog gg-dialog--' + variant;
+      if (opts.className) dialog.className += ' ' + opts.className;
+      dialog.setAttribute('closedby', dismissible ? 'any' : 'none');
+      if (opts.title) {
+        dialog.setAttribute('aria-labelledby', titleId);
+      } else {
+        dialog.setAttribute('aria-label', opts.ariaLabel || 'Dialog');
+      }
+      if (opts.message) {
+        dialog.setAttribute('aria-describedby', descId);
+      }
+
+      // Header
+      var header = document.createElement('div');
+      header.className = 'gg-dialog__header';
+
+      var titleRow = document.createElement('div');
+      titleRow.className = 'gg-dialog__title-row';
+
+      var iconKey = opts.icon || (variant === 'success' || variant === 'warning' || variant === 'danger' ? variant : '');
+      if (iconKey && ICON_PATHS[iconKey]) {
+        var iconSpan = document.createElement('span');
+        iconSpan.className = 'gg-dialog__icon gg-dialog__icon--' + iconKey;
+        iconSpan.setAttribute('aria-hidden', 'true');
+        iconSpan.innerHTML = geoguideIconSvg(ICON_PATHS[iconKey]);
+        titleRow.appendChild(iconSpan);
+      }
+
+      if (opts.title) {
+        var titleEl = document.createElement('h2');
+        titleEl.className = 'gg-dialog__title';
+        titleEl.id = titleId;
+        titleEl.textContent = opts.title;
+        titleRow.appendChild(titleEl);
+      }
+
+      header.appendChild(titleRow);
+
+      if (dismissible) {
+        var closeBtn = document.createElement('button');
+        closeBtn.type = 'button';
+        closeBtn.className = 'gg-dialog__close';
+        closeBtn.setAttribute('aria-label', 'Close dialog');
+        closeBtn.innerHTML = geoguideIconSvg('close');
+        closeBtn.addEventListener('click', function() {
+          finish(null);
+        });
+        header.appendChild(closeBtn);
+      }
+
+      dialog.appendChild(header);
+
+      // Body
+      var body = document.createElement('div');
+      body.className = 'gg-dialog__body';
+
+      if (opts.message) {
+        var msgEl = document.createElement('p');
+        msgEl.className = 'gg-dialog__message';
+        msgEl.id = descId;
+        msgEl.textContent = opts.message;
+        body.appendChild(msgEl);
+      }
+
+      if (Array.isArray(opts.summaryItems) && opts.summaryItems.length > 0) {
+        var dl = document.createElement('dl');
+        dl.className = 'gg-dialog__summary';
+        opts.summaryItems.forEach(function(item) {
+          if (!item || !item.value) return;
+          var row = document.createElement('div');
+          row.className = 'gg-dialog__summary-row';
+          var dt = document.createElement('dt');
+          dt.textContent = item.label || '';
+          var dd = document.createElement('dd');
+          dd.textContent = item.value;
+          row.appendChild(dt);
+          row.appendChild(dd);
+          dl.appendChild(row);
+        });
+        if (dl.childNodes.length > 0) body.appendChild(dl);
+      }
+
+      dialog.appendChild(body);
+
+      // Actions
+      var actionsEl = document.createElement('div');
+      actionsEl.className = 'gg-dialog__actions';
+      var autofocusTarget = null;
+
+      actions.forEach(function(act) {
+        var btnVariant = act.variant || 'ghost';
+        var el;
+        if (act.href) {
+          el = document.createElement('a');
+          el.href = act.href;
+        } else {
+          el = document.createElement('button');
+          el.type = 'button';
+        }
+        el.className = 'modal-btn modal-btn--' + btnVariant;
+        el.textContent = act.label || 'OK';
+        if (act.id) el.setAttribute('data-dialog-action', act.id);
+        if (act.autofocus) autofocusTarget = el;
+        el.addEventListener('click', function() {
+          finish(act.id !== undefined ? act.id : null);
+        });
+        actionsEl.appendChild(el);
+      });
+
+      dialog.appendChild(actionsEl);
+
+      function finish(val) {
+        if (settled) return;
+        settled = true;
+        resolvedValue = val;
+        if (dialog.open) dialog.close(val == null ? '' : String(val));
+      }
+
+      dialog.addEventListener('cancel', function(e) {
+        if (!dismissible) {
+          e.preventDefault();
+          return;
+        }
+        resolvedValue = null;
+      });
+
+      dialog.addEventListener('close', function() {
+        settled = true;
+        dialog.returnValue = '';
+        if (dialog.parentNode) dialog.parentNode.removeChild(dialog);
+        resolve(resolvedValue);
+      });
+
+      // Fallback light-dismiss for browsers lacking native closedby="any" (e.g. Safari)
+      if (dismissible && !('closedBy' in HTMLDialogElement.prototype)) {
+        var pressedOutside = false;
+        dialog.addEventListener('pointerdown', function(e) {
+          pressedOutside = isPointerOutsideDialog(e, dialog);
+        });
+        dialog.addEventListener('pointerup', function(e) {
+          if (pressedOutside && isPointerOutsideDialog(e, dialog)) {
+            finish(null);
+          }
+          pressedOutside = false;
+        });
+      }
+
+      document.body.appendChild(dialog);
+      if (typeof dialog.showModal === 'function') {
+        dialog.showModal();
+      } else {
+        dialog.setAttribute('open', '');
+      }
+      if (autofocusTarget && typeof autofocusTarget.focus === 'function') {
+        autofocusTarget.focus();
+      }
+    });
+  }
+
+  function confirm(msgOrOpts) {
+    var opts = typeof msgOrOpts === 'string'
+      ? { message: msgOrOpts }
+      : Object.assign({}, msgOrOpts || {});
+    return modal({
+      title: opts.title || 'Please Confirm',
+      message: opts.message || '',
+      variant: opts.variant || 'warning',
+      icon: opts.icon || 'warning',
+      dismissible: opts.dismissible !== false,
+      actions: [
+        { id: 'cancel', label: opts.cancelLabel || 'Cancel', variant: 'ghost', autofocus: true },
+        { id: 'ok', label: opts.okLabel || 'OK', variant: opts.okVariant || 'primary' }
+      ]
+    }).then(function(res) {
+      return res === 'ok';
+    });
+  }
+
+  function alert(msgOrOpts) {
+    var opts = typeof msgOrOpts === 'string'
+      ? { message: msgOrOpts }
+      : Object.assign({}, msgOrOpts || {});
+    return modal({
+      title: opts.title || 'Notice',
+      message: opts.message || '',
+      variant: opts.variant || 'default',
+      icon: opts.icon || 'info',
+      dismissible: opts.dismissible !== false,
+      actions: [
+        { id: 'ok', label: opts.okLabel || 'OK', variant: 'primary', autofocus: true }
+      ]
+    }).then(function() { return undefined; });
+  }
+
+  function prompt(msgOrOpts) {
+    var opts = typeof msgOrOpts === 'string'
+      ? { message: msgOrOpts }
+      : Object.assign({}, msgOrOpts || {});
+    var dismissible = opts.dismissible !== false;
+    var required = !!opts.required;
+
+    return new Promise(function(resolve) {
+      _uid += 1;
+      var titleId = 'gg-dialog-title-' + _uid;
+      var descId = 'gg-dialog-desc-' + _uid;
+      var settled = false;
+      var resolvedValue = null;
+
+      var dialog = document.createElement('dialog');
+      dialog.className = 'gg-dialog gg-dialog--' + (opts.variant || 'default');
+      dialog.setAttribute('closedby', dismissible ? 'any' : 'none');
+      dialog.setAttribute('aria-labelledby', titleId);
+      if (opts.message) dialog.setAttribute('aria-describedby', descId);
+
+      var header = document.createElement('div');
+      header.className = 'gg-dialog__header';
+      var titleRow = document.createElement('div');
+      titleRow.className = 'gg-dialog__title-row';
+      if (opts.icon && ICON_PATHS[opts.icon]) {
+        var iconSpan = document.createElement('span');
+        iconSpan.className = 'gg-dialog__icon gg-dialog__icon--' + opts.icon;
+        iconSpan.setAttribute('aria-hidden', 'true');
+        iconSpan.innerHTML = geoguideIconSvg(ICON_PATHS[opts.icon]);
+        titleRow.appendChild(iconSpan);
+      }
+      var titleEl = document.createElement('h2');
+      titleEl.className = 'gg-dialog__title';
+      titleEl.id = titleId;
+      titleEl.textContent = opts.title || 'Input Required';
+      titleRow.appendChild(titleEl);
+      header.appendChild(titleRow);
+
+      if (dismissible) {
+        var closeBtn = document.createElement('button');
+        closeBtn.type = 'button';
+        closeBtn.className = 'gg-dialog__close';
+        closeBtn.setAttribute('aria-label', 'Close dialog');
+        closeBtn.innerHTML = geoguideIconSvg('close');
+        closeBtn.addEventListener('click', function() { finish(null); });
+        header.appendChild(closeBtn);
+      }
+      dialog.appendChild(header);
+
+      var body = document.createElement('div');
+      body.className = 'gg-dialog__body';
+      if (opts.message) {
+        var msgEl = document.createElement('p');
+        msgEl.className = 'gg-dialog__message';
+        msgEl.id = descId;
+        msgEl.textContent = opts.message;
+        body.appendChild(msgEl);
+      }
+
+      var input = document.createElement('input');
+      input.type = 'text';
+      input.className = 'gg-dialog__input';
+      input.placeholder = opts.placeholder || '';
+      input.value = opts.defaultValue != null ? String(opts.defaultValue) : '';
+      if (opts.maxLength) input.maxLength = opts.maxLength;
+      body.appendChild(input);
+
+      var errEl = document.createElement('p');
+      errEl.className = 'gg-dialog__error';
+      errEl.hidden = true;
+      body.appendChild(errEl);
+
+      dialog.appendChild(body);
+
+      var actionsEl = document.createElement('div');
+      actionsEl.className = 'gg-dialog__actions';
+      var cancelBtn = document.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.className = 'modal-btn modal-btn--ghost';
+      cancelBtn.textContent = opts.cancelLabel || 'Cancel';
+      cancelBtn.addEventListener('click', function() { finish(null); });
+
+      var okBtn = document.createElement('button');
+      okBtn.type = 'button';
+      okBtn.className = 'modal-btn modal-btn--' + (opts.okVariant || 'primary');
+      okBtn.textContent = opts.okLabel || 'OK';
+
+      function submitValue() {
+        var val = input.value;
+        if (required && !val.trim()) {
+          errEl.textContent = opts.requiredMessage || 'This field is required.';
+          errEl.hidden = false;
+          input.focus();
+          return;
+        }
+        finish(val);
+      }
+
+      okBtn.addEventListener('click', submitValue);
+      input.addEventListener('input', function() {
+        if (!errEl.hidden) errEl.hidden = true;
+      });
+      input.addEventListener('keydown', function(e) {
+        if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) {
+          e.preventDefault();
+          submitValue();
+        }
+      });
+
+      actionsEl.appendChild(cancelBtn);
+      actionsEl.appendChild(okBtn);
+      dialog.appendChild(actionsEl);
+
+      function finish(val) {
+        if (settled) return;
+        settled = true;
+        resolvedValue = val;
+        if (dialog.open) dialog.close(val == null ? '' : 'ok');
+      }
+
+      dialog.addEventListener('cancel', function(e) {
+        if (!dismissible) { e.preventDefault(); return; }
+        resolvedValue = null;
+      });
+      dialog.addEventListener('close', function() {
+        settled = true;
+        dialog.returnValue = '';
+        if (dialog.parentNode) dialog.parentNode.removeChild(dialog);
+        resolve(resolvedValue);
+      });
+
+      if (dismissible && !('closedBy' in HTMLDialogElement.prototype)) {
+        var pressedOutside = false;
+        dialog.addEventListener('pointerdown', function(e) {
+          pressedOutside = isPointerOutsideDialog(e, dialog);
+        });
+        dialog.addEventListener('pointerup', function(e) {
+          if (pressedOutside && isPointerOutsideDialog(e, dialog)) finish(null);
+          pressedOutside = false;
+        });
+      }
+
+      document.body.appendChild(dialog);
+      if (typeof dialog.showModal === 'function') dialog.showModal();
+      else dialog.setAttribute('open', '');
+      input.focus();
+    });
+  }
+
+  function getToastRegion(position) {
+    var pos = position === 'top' ? 'top' : 'bottom';
+    var regionId = 'gg-toast-region-' + pos;
+    var region = document.getElementById(regionId);
+    if (!region) {
+      region = document.createElement('div');
+      region.id = regionId;
+      region.className = 'gg-toast-region gg-toast-region--' + pos;
+      region.setAttribute('role', 'region');
+      region.setAttribute('aria-label', 'Notifications');
+      if (typeof region.showPopover === 'function') {
+        region.setAttribute('popover', 'manual');
+      }
+      document.body.appendChild(region);
+    }
+    if (typeof region.showPopover === 'function') {
+      try {
+        if (!region.matches(':popover-open')) region.showPopover();
+      } catch (_) {}
+    }
+    return region;
+  }
+
+  function dismissToastEl(el) {
+    if (!el || el._dismissed) return;
+    el._dismissed = true;
+    clearTimeout(el._timer);
+    el.classList.remove('toast--visible');
+    setTimeout(function() {
+      var parent = el.parentNode;
+      if (parent) parent.removeChild(el);
+      if (parent && parent.childNodes.length === 0 && typeof parent.hidePopover === 'function') {
+        try { parent.hidePopover(); } catch (_) {}
+      }
+    }, 220);
+  }
+
+  function hideToast(id) {
+    if (!id) return;
+    var el = document.getElementById(id);
+    if (el && el.classList.contains('gg-toast')) {
+      dismissToastEl(el);
+    }
+  }
+
+  function toast(message, options) {
+    var opts = options || {};
+    var pos = opts.position === 'top' ? 'top' : 'bottom';
+    var type = opts.type || 'default';
+    var duration = opts.duration !== undefined ? opts.duration : 3500;
+    var region = getToastRegion(pos);
+
+    if (opts.id) {
+      var prev = document.getElementById(opts.id);
+      if (prev && prev.parentNode) {
+        clearTimeout(prev._timer);
+        prev.parentNode.removeChild(prev);
+      }
+    }
+
+    var el = document.createElement('div');
+    if (opts.id) el.id = opts.id;
+    el.className = 'gg-toast gg-toast--' + type;
+    if (opts.className) el.className += ' ' + opts.className;
+    el.setAttribute('role', type === 'error' ? 'alert' : 'status');
+    el.setAttribute('aria-live', type === 'error' ? 'assertive' : 'polite');
+
+    var textSpan = document.createElement('span');
+    textSpan.className = 'gg-toast__text';
+    textSpan.textContent = message || '';
+    el.appendChild(textSpan);
+
+    if (opts.linkText && typeof opts.linkAction === 'function') {
+      var link = document.createElement('a');
+      link.href = '#';
+      link.className = 'gg-toast__link';
+      link.textContent = opts.linkText;
+      link.addEventListener('click', function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        dismissToastEl(el);
+        opts.linkAction();
+      });
+      el.appendChild(link);
+    }
+
+    if (Array.isArray(opts.actions) && opts.actions.length > 0) {
+      var actionsWrap = document.createElement('div');
+      actionsWrap.className = 'gg-toast__actions';
+      opts.actions.forEach(function(act) {
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'toast-btn toast-btn--' + (act.variant || 'secondary');
+        if (act.id) btn.id = act.id;
+        btn.textContent = act.label || 'OK';
+        btn.addEventListener('click', function(e) {
+          e.stopPropagation();
+          dismissToastEl(el);
+          if (typeof act.onClick === 'function') act.onClick();
+        });
+        actionsWrap.appendChild(btn);
+      });
+      el.appendChild(actionsWrap);
+    }
+
+    if (typeof opts.onClick === 'function') {
+      el.classList.add('gg-toast--clickable');
+      el.addEventListener('click', function() {
+        opts.onClick();
+      });
+    }
+
+    if (opts.closeButton || duration === 0) {
+      var closeBtn = document.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.className = 'gg-toast__close';
+      closeBtn.setAttribute('aria-label', 'Dismiss notification');
+      closeBtn.innerHTML = '&times;';
+      closeBtn.addEventListener('click', function(e) {
+        e.stopPropagation();
+        dismissToastEl(el);
+      });
+      el.appendChild(closeBtn);
+    }
+
+    region.appendChild(el);
+    requestAnimationFrame(function() {
+      el.classList.add('toast--visible');
+    });
+
+    function startTimer() {
+      if (duration > 0) {
+        clearTimeout(el._timer);
+        el._timer = setTimeout(function() { dismissToastEl(el); }, duration);
+      }
+    }
+    el.addEventListener('mouseenter', function() { clearTimeout(el._timer); });
+    el.addEventListener('mouseleave', startTimer);
+    el.addEventListener('focusin', function() { clearTimeout(el._timer); });
+    el.addEventListener('focusout', startTimer);
+    startTimer();
+
+    return el;
+  }
+
+  return {
+    modal: modal,
+    confirm: confirm,
+    alert: alert,
+    prompt: prompt,
+    toast: toast,
+    hideToast: hideToast
+  };
+})();
+
+if (typeof window !== 'undefined') {
+  window.GeoUI = GeoUI;
+}
+
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     parseTag: parseTag,
@@ -773,6 +1468,7 @@ if (typeof module !== 'undefined' && module.exports) {
     metersPerPixel: metersPerPixel,
     computeLineWeight: computeLineWeight,
     geoguideIconSvg: geoguideIconSvg,
+    createIconButton: createIconButton,
     GEOGUIDE_ICONS: GEOGUIDE_ICONS,
     GEOGUIDE_REACTIONS: GEOGUIDE_REACTIONS,
     reactionIconSrc: reactionIconSrc,
@@ -781,6 +1477,10 @@ if (typeof module !== 'undefined' && module.exports) {
     SOURCE_BADGES: SOURCE_BADGES,
     buildSourceBadge: buildSourceBadge,
     buildExploreShareUrl: buildExploreShareUrl,
-    copyToClipboard: copyToClipboard
+    copyToClipboard: copyToClipboard,
+    copyWithFeedback: copyWithFeedback,
+    sortCountryIds: sortCountryIds,
+    resolveDefaultCountry: resolveDefaultCountry,
+    GeoUI: GeoUI
   };
 }

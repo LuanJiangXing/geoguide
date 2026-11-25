@@ -1,4 +1,4 @@
-const { tursoFetch, ensureSchema, getSessionUser, checkCsrf, checkRateLimit, safeJson, normalizeStreetview, normalizeLink, cleanupTrash } = require('./_lib/turso.js');
+const { tursoFetch, ensureSchema, getSessionUser, checkCsrf, safeJson, normalizeStreetview, normalizeLink, cleanupTrash } = require('./_lib/turso.js');
 
 // Ensure last_read_at column exists (cold-start migration)
 var _userSubmissionsReady = false;
@@ -623,11 +623,6 @@ module.exports = async function handler(req, res) {
         }
         if (reason.length > 60) {
           return res.status(400).json({ error: 'Reason must be 60 characters or fewer' });
-        }
-
-        // Rate limit: 10 proposals per minute
-        if (await checkRateLimit('country_proposals', 'user_id', user.id, 'created_at', 10, 1, false)) {
-          return res.status(429).json({ error: 'Too many proposals. Slow down.' });
         }
 
         // Check daily limit (max 5 per user per day)

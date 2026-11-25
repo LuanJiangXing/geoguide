@@ -47,7 +47,10 @@ const SCAN = () => {
   const pr = panel.getBoundingClientRect();
   let overlaps = 0, lost = 0;
   const samples = [];
-  document.querySelectorAll('.leaflet-control').forEach((c) => {
+  const candidateControls = Array.from(document.querySelectorAll(
+    '.leaflet-control, .country-scope, .country-scope__toggle, .map-tools > *:not(.tag-filter)'
+  ));
+  candidateControls.forEach((c) => {
     const cr = c.getBoundingClientRect();
     const x0 = Math.max(pr.left, cr.left), x1 = Math.min(pr.right, cr.right);
     const y0 = Math.max(pr.top, cr.top), y1 = Math.min(pr.bottom, cr.bottom);
@@ -61,7 +64,7 @@ const SCAN = () => {
         ` @(${Math.round(cx)},${Math.round(cy)}) → ${el ? el.className.toString().slice(0, 40) : 'null'}`);
     }
   });
-  return { open: true, overlaps, lost, samples, count: document.querySelectorAll('.leaflet-control').length };
+  return { open: true, overlaps, lost, samples, count: candidateControls.length };
 };
 
 // Panel box invariants. Two assertions only, and both can actually go red:
@@ -100,6 +103,12 @@ const openPanel = async (page) => {
   await ctx.route('**/api/**', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
   await ctx.route('**/api/tags*', (r) => r.fulfill({
     status: 200, contentType: 'application/json', body: JSON.stringify(TAGS)
+  }));
+  const allTagNames = NAMES.flatMap(n => [n + '-a', n + '-b', n + '-c']);
+  await ctx.route('**/api/submissions*', (r) => r.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify({
+      regions: [{ id: 'reg-1', name: 'Test Region', tags: allTagNames, coordinates: [[[18, -34], [19, -34], [19, -33], [18, -33], [18, -34]]] }]
+    })
   }));
 
   const page = await ctx.newPage();
@@ -159,15 +168,17 @@ const openPanel = async (page) => {
   console.log('--- 3) selecting a tag updates the badge and the count ---');
   const after = await page.evaluate(() => {
     const boxes = Array.from(document.querySelectorAll('.tag-filter__item input[type=checkbox]'));
-    // Pick a real tag row, never the per-category "All" row.
-    const target = boxes.find((cb) => cb.value !== '__all__');
-    target.click();
+    const target = boxes.find((cb) => cb.value && cb.value !== 'on' && cb.value !== '__all__');
+    if (target) {
+      target.checked = true;
+      target.dispatchEvent(new Event('change', { bubbles: true }));
+    }
     const badge = document.querySelector('.tag-filter__badge');
     return {
-      value: target.value,
+      value: target ? target.value : null,
       checked: document.querySelectorAll('.tag-filter__item input:checked').length,
-      badge: badge.textContent.trim(),
-      badgeHidden: badge.hidden,
+      badge: badge ? badge.textContent.trim() : '',
+      badgeHidden: badge ? badge.hidden : true,
     };
   });
   ok(after.checked > 0, '勾选生效', after);

@@ -171,13 +171,17 @@ const COUNTRIES = {
   await page.fill('#link-inputs .link-row__input', 'https://www.google.com/maps/@34.7,135.5,3a,75y');
   await page.click('#submit-btn');
   await page.waitForTimeout(600);
-  const f = await page.evaluate(() => ({
-    msg: document.getElementById('form-feedback').textContent,
-    cls: document.getElementById('form-feedback').className,
-  }));
+  const f = await page.evaluate(() => {
+    const dlg = document.querySelector('dialog.gg-dialog[open]');
+    const msgEl = dlg && dlg.querySelector('.gg-dialog__message');
+    return {
+      msg: msgEl ? msgEl.textContent : '',
+      cls: dlg ? dlg.className : '',
+    };
+  });
   check('F1 region 模式不画东西仍然被拦，文案逐字未变',
     f.msg === 'Please draw at least one polygon or line on the map.', JSON.stringify(f));
-  check('F2 拦截用的是 is-error 样式', /is-error/.test(f.cls), f.cls);
+  check('F2 拦截使用的是 gg-dialog--danger 弹窗样式', /gg-dialog--danger/.test(f.cls), f.cls);
 
   // --- G. ?country= preselect --------------------------------------------------------------------
   const p2 = await ctx.newPage();

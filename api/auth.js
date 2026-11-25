@@ -86,7 +86,7 @@ module.exports = async function handler(req, res) {
       var discordUsername = discordUser.username;
       var avatarUrl = null;
 
-    await ensureSchema();
+      await ensureSchema();
       if (discordUser.avatar) {
         avatarUrl = 'https://cdn.discordapp.com/avatars/' + discordId + '/' + discordUser.avatar + '.png';
       }
@@ -98,8 +98,8 @@ module.exports = async function handler(req, res) {
       var newUserId = uuid();
 
       await tursoFetch(
-        "INSERT INTO users (id, discord_id, username, avatar_url, role, status, created_at) VALUES (?, ?, ?, ?, 'user', 'active', ?) ON CONFLICT(discord_id) DO UPDATE SET username = ?, avatar_url = ?, status = 'active'",
-        [newUserId, discordId, discordUsername, avatarUrl || '', now, discordUsername, avatarUrl || '']
+        "INSERT INTO users (id, discord_id, username, avatar_url, discord_avatar_url, role, status, created_at) VALUES (?, ?, ?, ?, ?, 'user', 'active', ?) ON CONFLICT(discord_id) DO UPDATE SET username = ?, discord_avatar_url = ?, avatar_url = CASE WHEN users.avatar_url LIKE '/api/%' THEN users.avatar_url ELSE excluded.avatar_url END, status = 'active'",
+        [newUserId, discordId, discordUsername, avatarUrl, avatarUrl, now, discordUsername, avatarUrl]
       );
 
       // Get the user id (may be existing if upsert updated)

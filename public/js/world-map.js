@@ -169,9 +169,11 @@
     function loadMap() {
       if (_mapLoaded || _loadingMap) return;
       _loadingMap = true;
-      // 以下 fetch 链保持原有缩进（最小 diff）
-      fetch('images/world.svg?v=4')
-      .then(function(r) { if (!r.ok) throw new Error('world.svg HTTP ' + r.status); return r.text(); })
+      // 优先复用 index.html <head> 预加载的 world.svg，避免等两轮接口才开始下载 1.2MB SVG
+      (window.__worldSvgPromise || fetch('images/world.svg?v=4').then(function(r) {
+        if (!r.ok) throw new Error('world.svg HTTP ' + r.status);
+        return r.text();
+      }))
       .then(function(text) {
         var tmp = document.createElement('div');
         tmp.innerHTML = text;

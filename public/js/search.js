@@ -21,7 +21,7 @@ function initSearch(regions) {
   });
   searchInput.addEventListener('compositionend', runSearchNow);
   searchInput.addEventListener('keydown', function(e) {
-    if (e.key === 'Enter') runSearchNow();
+    if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) runSearchNow();
   });
 
   // 监听来自标签下拉菜单的筛选变化
@@ -39,11 +39,13 @@ function initSearch(regions) {
  * 应用搜索 + 标签 + 国家三重筛选
  */
 function applyFilters(regions, query) {
+  if (typeof clearHover === 'function') clearHover();
   const q = (query || '').toLowerCase().trim();
   const tagsByCategory = window._selectedTagsByCategory || {};
   let visibleCount = 0;
 
-  regions.forEach(function(region) {
+  var list = window._allRegions || regions || [];
+  list.forEach(function(region) {
     let visible = true;
 
     // 文本搜索
@@ -99,69 +101,43 @@ function applyFilters(regions, query) {
       if (!matchAllCats) visible = false;
     }
 
-    // 贡献者筛选：默认全选（=显示全部）。取消勾选某位贡献者即排除其提交；
-    // 无 user_id 的提交不归属任何贡献者，始终显示。
+    // 贡献者筛选：仅作用于 contrib.country_id（不误伤 scope==='all' 下的其他国家）。
+    // 全不选（Deselect all，user_ids 为空）时隐藏该国全部条目（含无 user_id 历史条目）。
     const contrib = window._selectedContributors;
     if (contrib) {
-      const uid = region.user_id || '';
-      if (uid && (contrib.user_ids || []).indexOf(uid) === -1) {
-        visible = false;
+      const regionCid = region.region || region.country_id || '';
+      if (!contrib.country_id || regionCid === contrib.country_id) {
+        const uid = region.user_id || '';
+        const selectedIds = contrib.user_ids || [];
+        if (selectedIds.length === 0) {
+          visible = false;
+        } else if (uid && selectedIds.indexOf(uid) === -1) {
+          visible = false;
+        }
       }
     }
 
     // 国家筛选（由 countryTabs 模块控制，这里不覆盖）
     // 此处仅叠加搜索和标签条件
 
-    // 更新地图图层可见性
+    // 更新地图图层可见性（共用 map.js 的 setRegionLayerVisibility，同步几何/图钉/箭头/_clickTarget/_dot）
+    region._searchVisible = visible;
     const layer = window._polygonLayers && window._polygonLayers.get(region.id);
     if (layer) {
-      if (visible) {
-        if (region._countryVisible !== false) {
-          // 先置可见，featureArrowsVisible 依赖 _searchVisible 判定
-          region._searchVisible = true;
-          layer.eachLayer(function(l) {
-            if (l._isPoint) { l.setOpacity(1); var pe=l.getElement&&l.getElement(); if(pe) pe.style.pointerEvents='auto'; return; }
-            var feat = l.feature;
-            var isLine = feat && feat.geometry && feat.geometry.type === 'LineString';
-            if (isLine) {
-              l.setStyle({ opacity: 1, pointerEvents: 'auto' });
-            } else {
-              l.setStyle({ opacity: 1, fillOpacity: 0.52, pointerEvents: 'auto' });
-            }
-            // Show arrow decorator (only if not collapsed to a dot)
-            if (l._arrowDecorator && featureArrowsVisible(window._geoguideMap, l.feature, region)) {
-              l._arrowDecorator.addTo(window._geoguideMap);
-            }
-          });
-        }
-      } else {
-        layer.eachLayer(function(l) {
-          if (l._isPoint) { l.setOpacity(0); var pe=l.getElement&&l.getElement(); if(pe) pe.style.pointerEvents='none'; return; }
-          var feat = l.feature;
-          var isLine = feat && feat.geometry && feat.geometry.type === 'LineString';
-          if (isLine) {
-            l.setStyle({ opacity: 0, pointerEvents: 'none' });
-          } else {
-            l.setStyle({ opacity: 0, fillOpacity: 0, pointerEvents: 'none' });
-          }
-          // Hide arrow decorator
-          if (l._arrowDecorator && window._geoguideMap) {
-            window._geoguideMap.removeLayer(l._arrowDecorator);
-          }
-        });
-        region._searchVisible = false;
-      }
-      if (typeof refreshRegionDot === 'function' && window._geoguideMap) {
+      var show = visible && region._countryVisible !== false && region._scopeVisible !== false;
+      if (typeof window.setRegionLayerVisibility === 'function') {
+        window.setRegionLayerVisibility(region, layer, show);
+      } else if (typeof refreshRegionDot === 'function' && window._geoguideMap) {
         refreshRegionDot(window._geoguideMap, layer);
       }
     }
 
-    if (visible) visibleCount++;
+    if (visible && region._countryVisible !== false && region._scopeVisible !== false) visibleCount++;
   });
 
   // 更新实时区域的可见区域计数
   const statusEl = document.getElementById('filter-status');
   if (statusEl) {
-    statusEl.textContent = visibleCount + ' / ' + regions.length + ' regions visible';
+    statusEl.textContent = visibleCount + ' / ' + list.length + ' regions visible';
   }
 }

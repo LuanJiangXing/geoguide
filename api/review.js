@@ -1,12 +1,15 @@
 const { tursoFetch, ensureSchema, checkAdmin, checkCsrf, checkRateLimit, resolveStreetview, safeJson, cleanupTrash } = require('./_lib/turso.js');
+const { syncUserEquippedTier } = require('./_lib/titles.js');
 
 module.exports = async function handler(req, res) {
   try {
     await ensureSchema();
-    await cleanupTrash();
     var user = await checkAdmin(req);
     if (!user) {
       return res.status(401).json({ error: 'Admin access required' });
+    }
+    if (req.method !== 'GET' || (req.query && req.query.status === 'trash')) {
+      await cleanupTrash();
     }
     if (req.method === 'GET') {
       var status = req.query.status || 'pending';
@@ -107,75 +110,50 @@ module.exports = async function handler(req, res) {
         return res.status(500).json({ error: 'Parse failed', step: 'parse' });
       }
 
-      // Also fetch pending tags
+      // Pending tags & country notes are only needed on the pending tab
       let pendingTags = [];
-      try {
-        var tagResult = await tursoFetch(
-          "SELECT t.id, t.name, t.category, t.status, t.created_at, COALESCE(NULLIF(u.display_name,''), u.username, '') as submitted_by, s.name as submission_name FROM tags t LEFT JOIN users u ON t.user_id = u.id LEFT JOIN submissions s ON t.submission_id = s.id WHERE t.status = 'pending' ORDER BY t.created_at DESC",
-          []
-        );
-        pendingTags = tagResult.rows.map(function(row) {
-          var obj = {};
-          tagResult.cols.forEach(function(c, i) {
-            var cell = row[i];
-            obj[c.name] = (cell && cell.value != null) ? cell.value : '';
-          });
-          return { id: obj.id, name: obj.name, category: obj.category, status: obj.status, created_at: obj.created_at, submitted_by: obj.submitted_by || '', submission_name: obj.submission_name || '' };
-        });
-      } catch(e) { /* tags table may not exist yet */ }
-
-      // Also fetch country/region proposals
-      let countryProposals = [];
-      try {
-        var proposalResult = await tursoFetch(
-          "SELECT cp.proposed_name, cp.proposal_type, COUNT(*) as votes, GROUP_CONCAT(COALESCE(u.display_name, u.username), ', ') as proposers, MAX(cp.created_at) as latest, SUM(CASE WHEN cp.meta_intent = 'provide' THEN 1 ELSE 0 END) as provide_count, SUM(CASE WHEN cp.meta_intent = 'learn' THEN 1 ELSE 0 END) as learn_count, SUM(CASE WHEN cp.meta_intent = 'unknown' THEN 1 ELSE 0 END) as unknown_count FROM country_proposals cp JOIN users u ON cp.user_id = u.id GROUP BY cp.proposed_name, cp.proposal_type ORDER BY votes DESC, latest DESC",
-          []
-        );
-        countryProposals = proposalResult.rows.map(function(row) {
-          var obj = {};
-          proposalResult.cols.forEach(function(c, i) {
-            var cell = row[i];
-            obj[c.name] = (cell && cell.value != null) ? cell.value : '';
-          });
-          return {
-            proposed_name: obj.proposed_name,
-            proposal_type: obj.proposal_type,
-            votes: parseInt(obj.votes) || 0,
-            proposers: obj.proposers || '',
-            latest: obj.latest,
-            provide_count: parseInt(obj.provide_count) || 0,
-            learn_count: parseInt(obj.learn_count) || 0,
-            unknown_count: parseInt(obj.unknown_count) || 0
-          };
-        });
-      } catch(e) { /* table may not exist yet */ }
-
-      // Also fetch country notes for review (pending first)
       let notes = [];
-      try {
-        var noteResult = await tursoFetch(
-          "SELECT cn.id, cn.user_id, cn.country_id, cn.note, cn.status, cn.created_at, COALESCE(NULLIF(u.display_name,''), u.username, '') as username FROM country_notes cn LEFT JOIN users u ON cn.user_id = u.id ORDER BY CASE cn.status WHEN 'pending' THEN 0 ELSE 1 END, cn.created_at DESC",
-          []
-        );
-        notes = noteResult.rows.map(function(row) {
-          var obj = {};
-          noteResult.cols.forEach(function(c, i) {
-            var cell = row[i];
-            obj[c.name] = (cell && cell.value != null) ? cell.value : '';
+      if (status === 'pending') {
+        try {
+          var tagResult = await tursoFetch(
+            "SELECT t.id, t.name, t.category, t.status, t.created_at, COALESCE(NULLIF(u.display_name,''), u.username, '') as submitted_by, s.name as submission_name FROM tags t LEFT JOIN users u ON t.user_id = u.id LEFT JOIN submissions s ON t.submission_id = s.id WHERE t.status = 'pending' ORDER BY t.created_at DESC",
+            []
+          );
+          pendingTags = tagResult.rows.map(function(row) {
+            var obj = {};
+            tagResult.cols.forEach(function(c, i) {
+              var cell = row[i];
+              obj[c.name] = (cell && cell.value != null) ? cell.value : '';
+            });
+            return { id: obj.id, name: obj.name, category: obj.category, status: obj.status, created_at: obj.created_at, submitted_by: obj.submitted_by || '', submission_name: obj.submission_name || '' };
           });
-          return {
-            id: obj.id,
-            user_id: obj.user_id,
-            country_id: obj.country_id,
-            note: obj.note,
-            status: obj.status,
-            created_at: obj.created_at,
-            username: obj.username || ''
-          };
-        });
-      } catch(e) { /* country_notes table may not exist yet */ }
+        } catch(e) { /* tags table may not exist yet */ }
 
-      return res.status(200).json({ submissions: submissions, pending_tags: pendingTags, country_proposals: countryProposals, notes: notes });
+        try {
+          var noteResult = await tursoFetch(
+            "SELECT cn.id, cn.user_id, cn.country_id, cn.note, cn.status, cn.created_at, COALESCE(NULLIF(u.display_name,''), u.username, '') as username FROM country_notes cn LEFT JOIN users u ON cn.user_id = u.id ORDER BY CASE cn.status WHEN 'pending' THEN 0 ELSE 1 END, cn.created_at DESC",
+            []
+          );
+          notes = noteResult.rows.map(function(row) {
+            var obj = {};
+            noteResult.cols.forEach(function(c, i) {
+              var cell = row[i];
+              obj[c.name] = (cell && cell.value != null) ? cell.value : '';
+            });
+            return {
+              id: obj.id,
+              user_id: obj.user_id,
+              country_id: obj.country_id,
+              note: obj.note,
+              status: obj.status,
+              created_at: obj.created_at,
+              username: obj.username || ''
+            };
+          });
+        } catch(e) { /* country_notes table may not exist yet */ }
+      }
+
+      return res.status(200).json({ submissions: submissions, pending_tags: pendingTags, notes: notes });
     }
 
     if (req.method === 'PATCH') {
@@ -278,6 +256,23 @@ module.exports = async function handler(req, res) {
           var rejectSql = "UPDATE submissions SET status = 'rejected', reviewed_at = ?, reject_reason = ? WHERE id IN (" + placeholders + ")";
           var rejectArgs = [batchNow, batchReason].concat(ids);
           await tursoFetch(rejectSql, rejectArgs);
+        }
+
+        if (batchAction === 'approve') {
+          try {
+            var authorsRes = await tursoFetch(
+              "SELECT DISTINCT user_id FROM submissions WHERE id IN (" + placeholders + ") AND user_id IS NOT NULL",
+              ids
+            );
+            if (authorsRes && authorsRes.rows) {
+              for (var ai = 0; ai < authorsRes.rows.length; ai++) {
+                var aUid = authorsRes.rows[ai][0] && authorsRes.rows[ai][0].value;
+                if (aUid) await syncUserEquippedTier(aUid, tursoFetch);
+              }
+            }
+          } catch(e) {
+            console.error('Failed to sync user tier on batch approve:', e);
+          }
         }
 
         return res.status(200).json({ ok: true, processed: ids.length });
@@ -426,11 +421,18 @@ module.exports = async function handler(req, res) {
 
       // Diagnostic: verify the update actually took effect
       var verifyResult = await tursoFetch(
-        "SELECT id, status FROM submissions WHERE id = ?",
+        "SELECT id, status, user_id FROM submissions WHERE id = ?",
         [id]
       );
       var vrow = verifyResult.rows[0];
       var actualStatus = vrow ? (vrow[1] ? vrow[1].value : '(null)') : 'NOT FOUND';
+      var authorUid = vrow ? (vrow[2] ? vrow[2].value : null) : null;
+
+      if (status === 'approved' && authorUid) {
+        try {
+          await syncUserEquippedTier(authorUid, tursoFetch);
+        } catch(e) { /* best-effort sync */ }
+      }
 
       return res.status(200).json({ success: true, verified: actualStatus });
     }

@@ -97,17 +97,29 @@
 
       var userBtn = document.createElement('button');
       userBtn.className = 'nav__user-btn';
-      userBtn.title = user.username;
-      if (user.avatar_url) {
+      var effectiveName = user.display_name || user.username || 'User';
+      userBtn.setAttribute('data-user-name', effectiveName);
+      userBtn.title = (typeof window.formatAvatarTooltip === 'function')
+        ? window.formatAvatarTooltip(effectiveName, user.equipped_title)
+        : effectiveName;
+      var hasCustomImage = user.avatar_url && !user.avatar_url.includes('cdn.discordapp.com/embed/avatars');
+      if (hasCustomImage) {
         var avatar = document.createElement('img');
         avatar.className = 'nav__avatar';
         avatar.src = user.avatar_url;
-        avatar.alt = user.username;
+        avatar.alt = effectiveName;
         avatar.width = 28;
         avatar.height = 28;
+        avatar.onerror = function() {
+          userBtn.innerHTML = '';
+          userBtn.textContent = (effectiveName.charAt(0) || '?').toUpperCase();
+          if ((user.equipped_title || user.equipped_tier) && typeof window.applyAvatarDecoration === 'function') {
+            window.applyAvatarDecoration(userBtn, user.equipped_title, user.equipped_tier, { userName: effectiveName });
+          }
+        };
         userBtn.appendChild(avatar);
       } else {
-        userBtn.textContent = user.username.charAt(0).toUpperCase();
+        userBtn.textContent = (effectiveName.charAt(0) || '?').toUpperCase();
       }
 
       var dropdown = document.createElement('div');
@@ -148,6 +160,18 @@
       userMenu.appendChild(userBtn);
       userMenu.appendChild(dropdown);
       links.appendChild(userMenu);
+
+      if (user.equipped_title || user.equipped_tier) {
+        if (typeof window.applyAvatarDecoration === 'function') {
+          window.applyAvatarDecoration(userBtn, user.equipped_title, user.equipped_tier, { userName: effectiveName });
+        } else {
+          document.addEventListener('DOMContentLoaded', function() {
+            if (typeof window.applyAvatarDecoration === 'function') {
+              window.applyAvatarDecoration(userBtn, user.equipped_title, user.equipped_tier, { userName: effectiveName });
+            }
+          });
+        }
+      }
     } else {
       // Not logged in: only Login button
       var loginLink = document.createElement('a');

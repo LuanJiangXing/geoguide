@@ -30,9 +30,10 @@
   <link rel="preconnect" href="https://unpkg.com" />
   <link rel="preconnect" href="https://cdn.jsdelivr.net" />
   <link rel="preconnect" href="https://cdnjs.cloudflare.com" />
+  <link rel="dns-prefetch" href="https://flagcdn.com" />
   <script src="js/theme.js?v=3"></script>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <link rel="stylesheet" href="css/style.css?v=171" />
+  <link rel="stylesheet" href="css/style.css?v=195" />
 </head>
 <body class="app-page">
   <nav class="nav">
@@ -71,6 +72,8 @@
         </div>
         <!-- 标签筛选的挂载点(由页面底部脚本填充) -->
         <div class="tag-filter" id="tag-filters"></div>
+        <!-- 国家范围切换：当前国 vs 全球全量 -->
+        <div class="country-scope" id="country-scope"></div>
       </div>
 
       <!-- 国家范围入口（scope === 'country'）。刻意**不做成 Leaflet 图层**：这类条目没有几何，
@@ -84,7 +87,10 @@
         <button type="button" class="country-meta-entry__btn" id="country-meta-btn" hidden
                 aria-label="Country-wide guides">&#9733;</button>
         <div class="country-meta-entry__empty" id="country-meta-empty" hidden>
-          <span id="country-meta-empty-text"></span>
+          <div class="country-meta-entry__empty-copy">
+            <span id="country-meta-empty-text"></span>
+            <span class="country-meta-entry__empty-sub">Be the first to chart this country’s overview</span>
+          </div>
           <a href="/submit" id="country-meta-empty-link"></a>
         </div>
       </div>
@@ -120,7 +126,7 @@
           <div class="modal__submitted" id="modal-submitted"></div>
         </div>
       </div>
-      <button class="modal__close" id="modal-close" aria-label="Close dialog">&times;</button>
+      <button class="modal__close" id="modal-close" aria-label="Close dialog"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
     </div>
     <div class="modal__body">
       <div class="modal__left">
@@ -174,18 +180,43 @@
             aria-label="Scroll tabs right" hidden>&#8250;</button>
   </div>
 
-  <script src="js/auth.js?v=12"></script>
+  <!-- 404 非法国家引导遮罩 -->
+  <div id="country-404-modal" class="country-404" hidden aria-modal="true" role="dialog" aria-labelledby="country-404-title">
+    <div class="country-404__backdrop" id="country-404-backdrop"></div>
+    <div class="country-404__card">
+      <div class="country-404__code">404</div>
+      <h2 class="country-404__title" id="country-404-title">Country Not Found</h2>
+      <p class="country-404__desc" id="country-404-desc"></p>
+      <div class="country-404__picker">
+        <input type="text" id="country-404-search" class="country-404__search" placeholder="Search available countries..." autocomplete="off" aria-label="Search available countries" />
+        <select id="country-404-select" class="country-404__select" aria-label="Select country">
+          <option value="">-- Select country / region --</option>
+        </select>
+        <div class="country-404__propose-hint">
+          Don’t see your country? <a href="/submit?action=propose" class="country-404__propose-link" id="country-404-propose">Propose a new country &rarr;</a>
+        </div>
+      </div>
+      <div class="country-404__actions">
+        <button type="button" class="country-404__btn country-404__btn--primary" id="country-404-go" disabled>Explore Country</button>
+        <a href="/" class="country-404__btn country-404__btn--secondary" id="country-404-home">Return to Home</a>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/decorations.js?v=2"></script>
+  <script src="js/auth.js?v=13"></script>
+  <script src="js/guest-gate.js?v=2"></script>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://unpkg.com/leaflet-polylinedecorator@1.6.0/dist/leaflet.polylineDecorator.js"></script>
   <script src="https://unpkg.com/leaflet.gridlayer.googlemutant@0.16.0/dist/Leaflet.GoogleMutant.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.6/purify.min.js"></script>
   <script src="js/config.js?v=8"></script>
-  <script src="js/utils.js?v=28"></script>
-  <script src="js/map.js?v=87"></script>
-  <script src="js/basemap.js?v=3"></script>
-  <script src="js/contributors.js?v=7"></script>
-  <script src="js/modal.js?v=59"></script>
+  <script src="js/utils.js?v=31"></script>
+  <script src="js/map.js?v=88"></script>
+  <script src="js/basemap.js?v=4"></script>
+  <script src="js/contributors.js?v=9"></script>
+  <script src="js/modal.js?v=65"></script>
   <script src="js/compare.js?v=11"></script>
   <script src="js/search.js?v=13"></script>
   <script src="js/app.js?v=16"></script>
@@ -250,6 +281,7 @@
     function setOpen(open) {
       panel.hidden = !open;
       btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      root.classList.toggle('is-open', open);
       if (open && typeof closeContributorsPanel === 'function') {
         closeContributorsPanel();
       }
@@ -628,6 +660,7 @@
 
   </script>
 <script src="js/search-chip.js?v=2"></script>
+<script src="js/country-scope.js?v=1"></script>
 <script>(function(){var p=location.pathname;fetch('/api/pageview?page='+encodeURIComponent(p),{method:'POST'})})();</script>
 </body>
 </html>

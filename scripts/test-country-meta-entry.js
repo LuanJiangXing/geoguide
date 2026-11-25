@@ -240,7 +240,7 @@ const probe = () => {
   s = await page.evaluate(probe);
   check('C1 canada 没有国家范围条目 → 星标隐藏', s.star === null, JSON.stringify(s.star));
   check('C2 显示鼓励文案', s.empty !== null && /no country-wide meta/i.test(s.emptyText || ''), JSON.stringify(s.emptyText));
-  check('C3 链接指向提交页并预选了该国', s.emptyHref === '/submit?country=canada', String(s.emptyHref));
+  check('C3 链接指向提交页并预选了该国', s.emptyHref === '/submit?country=canada&scope=country', String(s.emptyHref));
   check('C4 空态也不与工具列重叠', !s.empty || (s.empty.x > s.tools.x + s.tools.w), JSON.stringify({ empty: s.empty, tools: s.tools }));
 
   // --- D. exactly ONE entry → no tab bar ---------------------------------------------------------

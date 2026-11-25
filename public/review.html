@@ -17,7 +17,7 @@
   <link rel="dns-prefetch" href="https://flagcdn.com" />
   <script src="js/theme.js?v=3"></script>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <link rel="stylesheet" href="css/style.css?v=171" />
+  <link rel="stylesheet" href="css/style.css?v=195" />
   <style>
     .review-item__edit-form { margin-top: 8px; }
     .review-item__edit-form input, .review-item__edit-form textarea { width: 100%; padding: 6px 8px; border: 1px solid var(--border-warm,#e0d8cc); border-radius: 4px; font-size: 13px; font-family: var(--font-body); margin-bottom: 6px; box-sizing: border-box; }
@@ -327,9 +327,10 @@
     <button id="admin-password-submit" class="form-submit" style="width:100%;">Unlock</button>
   </div>
 
-  <script src="js/auth.js?v=12"></script>
+  <script src="js/decorations.js?v=2"></script>
+  <script src="js/auth.js?v=13"></script>
   <script src="js/config.js?v=8"></script>
-  <script src="js/utils.js?v=28"></script>
+  <script src="js/utils.js?v=31"></script>
   <script>
     // Lazy-load a script on demand — avoids blocking page load with libraries
     // the user may never need (e.g. Chart.js only on the Analytics tab).
@@ -521,13 +522,15 @@
     // 旧写法这里只 .then(r => r.json())，与 loadSubmissions 的 step 错误解析本就不一致。
     // 失败的条目会被 fetchOnce 就地删掉，解锁后的第一次加载会重新请求，不需要额外的 catch。
     ensureLeaflet();
-    fetchOnce('submissions|pending|all', '/api/review?status=pending', parseReviewList, { preload: true }).catch(function(){});
-    fetchOnce('countries', '/api/countries?admin=1', parseJSON, { preload: true }).catch(function(){});
-    fetchOnce('countries|proposals|pending', '/api/countries?admin=1&proposal_status=pending', parseJSON, { preload: true }).catch(function(){});
+    fetchOnce('submissions|pending|all', '/api/review?status=pending', parseReviewList, { preload: true })
+      .then(function() { if (_cache['submissions|pending|all'] && !_cache['notes']) _cache['notes'] = _cache['submissions|pending|all']; })
+      .catch(function(){});
+    fetchOnce('countries', '/api/countries?admin=1', parseJSON, { preload: true })
+      .then(function() { if (_cache['countries'] && !_cache['countries|proposals|pending']) _cache['countries|proposals|pending'] = _cache['countries']; })
+      .catch(function(){});
     fetchOnce('tags', '/api/tags', parseJSON, { preload: true }).catch(function(){});
     fetchOnce('users', '/api/users', parseJSON, { preload: true }).catch(function(){});
     fetchOnce('audit', '/api/users?type=audit_logs', parseJSON, { preload: true }).catch(function(){});
-    fetchOnce('notes', '/api/review?status=pending', parseJSON, { preload: true }).catch(function(){});
     fetchOnce('analytics|30d', '/api/pageview?action=stats&range=30d', parseJSON, { preload: true }).catch(function(){});
     // Preload Chart.js alongside so the Analytics tab paints as soon as it opens
     _loadScript(CHART_JS_SRC).catch(function(){});
@@ -568,7 +571,7 @@
           });
         });
     document.getElementById('admin-password-input').addEventListener('keydown', function(e) {
-      if (e.key === 'Enter') document.getElementById('admin-password-submit').click();
+      if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) document.getElementById('admin-password-submit').click();
     });
 
     // Background check: if user isn't admin, hide gate and show error
@@ -585,6 +588,12 @@
     var currentProposalStatus = 'pending'; // 'pending' | 'exists'
     var _searchQuery = '';
     var _searchTimer = null;
+
+    function showReviewError(msg) {
+      if (window.GeoUI && typeof window.GeoUI.toast === 'function') {
+        window.GeoUI.toast(msg, { type: 'error', position: 'top', duration: 4500, closeButton: true });
+      }
+    }
 
     function applySearchFilter() {
       var q = _searchQuery;
@@ -622,6 +631,9 @@
       } else if (existingMsg) {
         existingMsg.style.display = 'none';
       }
+
+      if (typeof syncSelectAll === 'function') syncSelectAll();
+      if (typeof syncTagSelectAll === 'function') syncTagSelectAll();
     }
 
     // Search input handler
@@ -688,8 +700,10 @@
 
       // "All" button first
       var allBtn = document.createElement('button');
-      allBtn.className = 'review-tab is-active';
+      allBtn.className = 'review-tab' + (currentCountry === 'all' ? ' is-active' : '');
       allBtn.dataset.country = 'all';
+      allBtn.title = 'All Countries';
+      allBtn.setAttribute('aria-label', 'All Countries');
       allBtn.textContent = 'All';
       allBtn.addEventListener('click', function() {
         if (allBtn.dataset.country === currentCountry) return;
@@ -710,9 +724,27 @@
       ids.forEach(function(id) {
         var c = map[id];
         var btn = document.createElement('button');
-        btn.className = 'review-tab';
+        btn.className = 'review-tab' + (currentCountry === id ? ' is-active' : '');
         btn.dataset.country = id;
-        btn.textContent = c.name;
+        btn.title = c.name;
+        btn.setAttribute('aria-label', c.name);
+
+        if (c.flag) {
+          var flagImg = document.createElement('img');
+          flagImg.className = 'review-tab__flag';
+          var f = c.flag;
+          flagImg.src = f.indexOf('http') === 0 ? f : 'https://flagcdn.com/w80/' + f.toLowerCase() + '.png';
+          flagImg.alt = c.name;
+          flagImg.loading = 'lazy';
+          flagImg.onerror = function() {
+            flagImg.remove();
+            btn.textContent = c.name;
+          };
+          btn.appendChild(flagImg);
+        } else {
+          btn.textContent = c.name;
+        }
+
         btn.addEventListener('click', function() {
           if (btn.dataset.country === currentCountry) return;
           container.querySelectorAll('.review-tab').forEach(function(t) { t.classList.remove('is-active'); });
@@ -733,16 +765,20 @@
     var batchBar = null;
 
     function syncSelectAll() {
-      var allCbs = document.querySelectorAll('.review-item__checkbox input');
-      if (allCbs.length === 0) {
-        document.getElementById('select-all-checkbox').checked = false;
-        return;
+      var selAll = document.getElementById('select-all-checkbox');
+      if (!selAll) return;
+      var items = document.querySelectorAll('#review-list > .review-item');
+      var totalVisible = 0;
+      var checkedVisible = 0;
+      for (var i = 0; i < items.length; i++) {
+        var item = items[i];
+        if (item.style.display === 'none') continue;
+        var cb = item.querySelector('.review-item__checkbox input');
+        if (!cb) continue;
+        totalVisible++;
+        if (cb.checked) checkedVisible++;
       }
-      var allChecked = true;
-      for (var i = 0; i < allCbs.length; i++) {
-        if (!allCbs[i].checked) { allChecked = false; break; }
-      }
-      document.getElementById('select-all-checkbox').checked = allChecked;
+      selAll.checked = (totalVisible > 0 && checkedVisible === totalVisible);
     }
 
     function clearBatchSelection() {
@@ -776,34 +812,52 @@
     }
 
     function syncTagSelectAll() {
-      var allCbs = document.querySelectorAll('.review-item__tag-checkbox input');
       var selAll = document.getElementById('tag-select-all-checkbox');
       if (!selAll) return;
-      if (allCbs.length === 0) { selAll.checked = false; return; }
-      var allChecked = true;
+      var allCbs = document.querySelectorAll('.review-item__tag-checkbox input');
+      var totalVisible = 0;
+      var checkedVisible = 0;
       for (var i = 0; i < allCbs.length; i++) {
-        if (!allCbs[i].checked) { allChecked = false; break; }
+        var item = allCbs[i].closest('.review-item');
+        if (item && item.style.display === 'none') continue;
+        totalVisible++;
+        if (allCbs[i].checked) checkedVisible++;
       }
-      selAll.checked = allChecked;
+      selAll.checked = (totalVisible > 0 && checkedVisible === totalVisible);
     }
 
     // Disable a button while a promise is in-flight, then restore it.
     // Returns the promise so callers can chain .then() / .catch().
     function disableWhile(btn, text, promise) {
-      // text 传 null = 不换字，只置灰。图标按钮（那七个 Reload，内容只剩一个 ↻）需要这个模式：
+      // text 传 null = 不换字，只置灰。图标按钮（Reload、Edit、Delete 等）需要这个模式：
       // 换字会把符号变成一行 "Loading…"，既破坏形态，加载完再换回来还会让按钮宽窄跳一下。
-      var original = text == null ? null : btn.textContent;
+      var isHtml = btn && btn.querySelector && btn.querySelector('svg') !== null;
+      var original = text == null ? null : (isHtml ? btn.innerHTML : btn.textContent);
       btn.disabled = true;
-      if (original !== null) btn.textContent = text;
+      if (text !== null) btn.textContent = text;
       btn.style.opacity = '0.6';
       btn.style.cursor = 'not-allowed';
       promise.finally(function() {
         btn.disabled = false;
-        if (original !== null) btn.textContent = original;
+        if (original !== null) {
+          if (isHtml) btn.innerHTML = original;
+          else btn.textContent = original;
+        }
         btn.style.opacity = '';
         btn.style.cursor = '';
       });
       return promise;
+    }
+
+    function makeReviewIconBtn(kind, title, classExtra, onClick) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'ghost-icon-btn review-btn--icon ' + (classExtra || '');
+      btn.title = title;
+      btn.setAttribute('aria-label', title);
+      btn.innerHTML = geoguideIconSvg(kind);
+      if (onClick) btn.addEventListener('click', onClick);
+      return btn;
     }
 
     function showModule(module) {
@@ -915,7 +969,7 @@
                     if (window._countryMap && window._countryMap[c.id]) {
                       window._countryMap[c.id].active = !newVal;
                     }
-                    alert('Failed: ' + (result.data.error || 'Unknown error'));
+                    showReviewError('Failed: ' + (result.data.error || 'Unknown error'));
                   }
                   toggle.disabled = false;
                 })
@@ -924,7 +978,7 @@
                   if (window._countryMap && window._countryMap[c.id]) {
                     window._countryMap[c.id].active = !newVal;
                   }
-                  alert('Network error: ' + err.message);
+                  showReviewError('Network error: ' + err.message);
                   toggle.disabled = false;
                 });
             });
@@ -933,11 +987,7 @@
             var actionsTd = document.createElement('td');
             actionsTd.style.padding = '8px';
 
-            var editBtn = document.createElement('button');
-            editBtn.textContent = 'Edit';
-            editBtn.className = 'review-btn--undo';
-            editBtn.style.marginRight = '6px';
-            editBtn.addEventListener('click', function() {
+            var editBtn = makeReviewIconBtn('edit', 'Edit country', 'review-btn--undo', function() {
               editingCountryId = c.id;
               cfPrefillReset();
               cfLoadPrefill();
@@ -953,22 +1003,29 @@
               document.getElementById('country-form-row').style.display = '';
               document.getElementById('cf-save-btn').textContent = 'Update';
             });
+            editBtn.style.marginRight = '6px';
 
             if (window._isSuperAdmin) {
-              var deleteBtn = document.createElement('button');
-              deleteBtn.textContent = 'Delete';
-              deleteBtn.className = 'review-btn--reject';
-              deleteBtn.addEventListener('click', function() {
-                if (!confirm('Delete ' + c.name + '? This country has ' + c.region_count + ' approved submissions.')) return;
-                fetch('/api/countries?id=' + encodeURIComponent(c.id), {
-                  method: 'DELETE',
-                  headers: { 'x-csrf-token': window._csrfToken || '' }
-                }).then(function(r) { return r.json(); })
-                  .then(function(data) {
-                    if (data.error) { alert(data.error); return; }
-                    loadCountryManager();
-                    renderCountryTabs();
-                  });
+              var deleteBtn = makeReviewIconBtn('delete', 'Delete country', 'review-btn--reject', function() {
+                window.GeoUI.confirm({
+                  title: 'Delete Country',
+                  message: 'Delete ' + c.name + '? This country has ' + c.region_count + ' approved submissions.',
+                  okLabel: 'Delete',
+                  okVariant: 'danger',
+                  variant: 'danger',
+                  icon: 'danger'
+                }).then(function(ok) {
+                  if (!ok) return;
+                  fetch('/api/countries?id=' + encodeURIComponent(c.id), {
+                    method: 'DELETE',
+                    headers: { 'x-csrf-token': window._csrfToken || '' }
+                  }).then(function(r) { return r.json(); })
+                    .then(function(data) {
+                      if (data.error) { showReviewError(data.error); return; }
+                      loadCountryManager();
+                      renderCountryTabs();
+                    });
+                });
               });
             }
 
@@ -1119,21 +1176,26 @@
       });
     }
 
+    var _propReqSeq = 0;
+
     function loadProposals(status, opts) {
       // 状态赋值在守卫**之前**：它记录的是「用户要看哪个筛选」，不是「渲染了没有」。
       currentProposalStatus = status;
       var key = 'countries|proposals|' + status;
       if (skipIfCached('proposals', key, opts)) return Promise.resolve();
+      var seq = ++_propReqSeq;
       var body = document.getElementById('country-proposals-body');
-      if (body) {
+      if (body && !_cache[key]) {
         body.innerHTML = '<tr><td colspan="7" style="padding:16px;text-align:center;color:var(--ink-faded);">Loading…</td></tr>';
       }
       return fetchOnce(key, '/api/countries?admin=1&proposal_status=' + encodeURIComponent(status), parseJSON)
         .then(function(data) {
+          if (seq !== _propReqSeq || currentProposalStatus !== status) return;
           renderProposals(data && data.country_proposals ? data.country_proposals : []);
           markShown('proposals', key);
         })
         .catch(function() {
+          if (seq !== _propReqSeq || currentProposalStatus !== status) return;
           renderProposals([]);
         });
     }
@@ -1146,10 +1208,10 @@
       })
       .then(function(r) { return r.json().then(function(d) { return { ok: r.ok, data: d }; }); })
       .then(function(result) {
-        if (!result.ok) { alert('Failed: ' + (result.data && result.data.error ? result.data.error : 'Unknown error')); return; }
+        if (!result.ok) { showReviewError('Failed: ' + (result.data && result.data.error ? result.data.error : 'Unknown error')); return; }
         loadProposals(currentProposalStatus);
       })
-      .catch(function(err) { alert('Network error: ' + err.message); });
+      .catch(function(err) { showReviewError('Network error: ' + err.message); });
     }
 
     // Wire the proposal status toggle (runs once at script load)
@@ -1188,7 +1250,7 @@
         body: JSON.stringify(body)
       }).then(function(r) { return r.json(); })
         .then(function(data) {
-          if (data.error) { alert(data.error); return; }
+          if (data.error) { showReviewError(data.error); return; }
           editingCountryId = null;
           cfPrefillReset();
           document.getElementById('country-form-row').style.display = 'none';
@@ -1400,64 +1462,91 @@
     document.getElementById('batch-approve-btn').addEventListener('click', function() {
       var ids = Object.keys(batchSelected).filter(function(k) { return batchSelected[k]; });
       if (ids.length === 0) return;
-      if (!confirm('Approve ' + ids.length + ' submission(s)?')) return;
       var btn = this;
-      disableWhile(btn, 'Processing...', fetch('/api/review', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json', 'x-csrf-token': window._csrfToken || '' },
-        body: JSON.stringify({ action: 'batch', ids: ids, batch_action: 'approve' })
-      })
-      .then(function(r) { return r.json().then(function(data) { return { ok: r.ok, data: data }; }); })
-      .then(function(result) {
-        if (!result.ok) { alert('Batch approve failed: ' + (result.data.error || 'Unknown error')); return; }
-        clearBatchSelection();
-        dropFromSubmissionsCache(ids);
-      })
-      .catch(function(err) { alert('Network error: ' + err.message); }));
+      window.GeoUI.confirm({
+        title: 'Batch Approve',
+        message: 'Approve ' + ids.length + ' submission(s)?',
+        okLabel: 'Approve'
+      }).then(function(ok) {
+        if (!ok) return;
+        disableWhile(btn, 'Processing...', fetch('/api/review', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', 'x-csrf-token': window._csrfToken || '' },
+          body: JSON.stringify({ action: 'batch', ids: ids, batch_action: 'approve' })
+        })
+        .then(function(r) { return r.json().then(function(data) { return { ok: r.ok, data: data }; }); })
+        .then(function(result) {
+          if (!result.ok) { showReviewError('Batch approve failed: ' + (result.data.error || 'Unknown error')); return; }
+          clearBatchSelection();
+          dropFromSubmissionsCache(ids);
+        })
+        .catch(function(err) { showReviewError('Network error: ' + err.message); }));
+      });
     });
 
-    // Batch reject
+    // Batch reject (single combined confirm + required reason prompt)
     document.getElementById('batch-reject-btn').addEventListener('click', function() {
       var ids = Object.keys(batchSelected).filter(function(k) { return batchSelected[k]; });
       if (ids.length === 0) return;
-      if (!confirm('Reject ' + ids.length + ' submission(s)?')) return;
-      var reason = prompt('Reject reason (required):') || '';
-      if (!reason.trim()) { alert('A reject reason is required.'); return; }
       var btn = this;
-      disableWhile(btn, 'Processing...', fetch('/api/review', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json', 'x-csrf-token': window._csrfToken || '' },
-        body: JSON.stringify({ action: 'batch', ids: ids, batch_action: 'reject', reject_reason: reason.trim() })
-      })
-      .then(function(r) { return r.json().then(function(data) { return { ok: r.ok, data: data }; }); })
-      .then(function(result) {
-        if (!result.ok) { alert('Batch reject failed: ' + (result.data.error || 'Unknown error')); return; }
-        clearBatchSelection();
-        loadSubmissions(currentStatus, currentCountry);
-      })
-      .catch(function(err) { alert('Network error: ' + err.message); }));
+      window.GeoUI.prompt({
+        title: 'Reject ' + ids.length + ' Submission(s)',
+        message: 'Please provide a reject reason (required):',
+        placeholder: 'Reject reason...',
+        required: true,
+        requiredMessage: 'A reject reason is required.',
+        okLabel: 'Reject',
+        okVariant: 'danger',
+        variant: 'danger',
+        icon: 'warning'
+      }).then(function(reason) {
+        if (reason === null) return;
+        disableWhile(btn, 'Processing...', fetch('/api/review', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', 'x-csrf-token': window._csrfToken || '' },
+          body: JSON.stringify({ action: 'batch', ids: ids, batch_action: 'reject', reject_reason: reason.trim() })
+        })
+        .then(function(r) { return r.json().then(function(data) { return { ok: r.ok, data: data }; }); })
+        .then(function(result) {
+          if (!result.ok) { showReviewError('Batch reject failed: ' + (result.data.error || 'Unknown error')); return; }
+          clearBatchSelection();
+          invalidate('submissions|rejected');
+          dropFromSubmissionsCache(ids);
+        })
+        .catch(function(err) { showReviewError('Network error: ' + err.message); }));
+      });
     });
 
-    // Select-all checkbox
+    // Select-all checkbox (search-aware: only ticks/unticks visible items)
     document.getElementById('select-all-checkbox').addEventListener('change', function() {
       var checked = this.checked;
-      document.querySelectorAll('.review-item__checkbox input').forEach(function(cb) {
+      var items = document.querySelectorAll('#review-list > .review-item');
+      for (var i = 0; i < items.length; i++) {
+        var item = items[i];
+        if (item.style.display === 'none') continue;
+        var cb = item.querySelector('.review-item__checkbox input');
+        if (!cb) continue;
         cb.checked = checked;
         var id = cb.dataset.submissionId;
-        if (checked) {
-          batchSelected[id] = true;
-        } else {
-          delete batchSelected[id];
+        if (id) {
+          if (checked) {
+            batchSelected[id] = true;
+          } else {
+            delete batchSelected[id];
+          }
         }
-      });
+      }
       updateBatchBar();
     });
+
+    var _subReqSeq = 0;
 
     function loadSubmissions(status, country, opts) {
       var key = submissionsKey(status, country);
       if (skipIfCached('submissions', key, opts)) return Promise.resolve();
+      var seq = ++_subReqSeq;
       var list = document.getElementById('review-list');
-      list.innerHTML = '<p>Loading...</p>';
+      if (!_cache[key]) list.innerHTML = '<p>Loading...</p>';
       // Fire-and-forget: Leaflet loads while the API call is in-flight. 小地图那边会等这个
       // promise，所以「趁 API 在飞」只是加速，不再是正确性的前提。
       ensureLeaflet();
@@ -1467,6 +1556,7 @@
       var url = '/api/review?status=' + status;
       if (country && country !== 'all') { url += '&country=' + country; }
       return fetchOnce(key, url, parseReviewList, { noStore: true }).then(function(data) {
+        if (seq !== _subReqSeq || status !== currentStatus || country !== currentCountry) return;
         // Show/hide batch UI based on status tab (before early return, so
         // "Select All" is visible even when the pending list is empty)
         document.getElementById('select-all-label').style.display = (status === 'pending' && status !== 'trash' ? '' : 'none');
@@ -1552,22 +1642,28 @@
             var actions = document.createElement('div');
             actions.className = 'review-item__actions';
 
-            var deleteForeverBtn = document.createElement('button');
-            deleteForeverBtn.className = 'review-btn--reject';
-            deleteForeverBtn.textContent = 'Delete Forever';
-            deleteForeverBtn.addEventListener('click', function() {
-              if (!confirm('Permanently delete "' + s.name + '"? This cannot be undone.')) return;
-              disableWhile(deleteForeverBtn, 'Deleting...',
-                fetch('/api/review?id=' + encodeURIComponent(s.id), {
-                  method: 'DELETE',
-                  headers: { 'x-csrf-token': window._csrfToken || '' }
-                }).then(function(r) {
-                  if (!r.ok) return r.json().then(function(body) { throw new Error(body.error || 'Server error'); });
-                  return r.json();
-                }).then(function() {
-                  loadSubmissions(currentStatus, currentCountry);
-                })
-              );
+            var deleteForeverBtn = makeReviewIconBtn('delete', 'Delete Forever', 'review-btn--reject', function() {
+              window.GeoUI.confirm({
+                title: 'Delete Forever',
+                message: 'Permanently delete "' + s.name + '"? This cannot be undone.',
+                okLabel: 'Delete',
+                okVariant: 'danger',
+                variant: 'danger',
+                icon: 'danger'
+              }).then(function(ok) {
+                if (!ok) return;
+                disableWhile(deleteForeverBtn, null,
+                  fetch('/api/review?id=' + encodeURIComponent(s.id), {
+                    method: 'DELETE',
+                    headers: { 'x-csrf-token': window._csrfToken || '' }
+                  }).then(function(r) {
+                    if (!r.ok) return r.json().then(function(body) { throw new Error(body.error || 'Server error'); });
+                    return r.json();
+                  }).then(function() {
+                    loadSubmissions(currentStatus, currentCountry);
+                  })
+                );
+              });
             });
 
             actions.appendChild(deleteForeverBtn);
@@ -1667,24 +1763,31 @@
             });
             actions.appendChild(undoBtn);
             if (status === 'rejected' || status === 'approved' || status === 'flagged') {
-              var delBtn = document.createElement('button');
-              delBtn.className = 'review-btn--reject';
-              delBtn.textContent = 'Delete';
-              delBtn.addEventListener('click', function() {
-                if (!confirm('Permanently delete "' + s.name + '"? This cannot be undone.')) return;
+              var delBtn = makeReviewIconBtn('delete', 'Delete', 'review-btn--reject', function() {
                 var btn = this;
-                disableWhile(btn, 'Deleting...', fetch('/api/review?id=' + s.id, { method: 'DELETE', headers: { 'x-csrf-token': window._csrfToken || '' } })
-                  .then(function() { loadSubmissions(currentStatus, currentCountry); })
-                  .catch(function(err) { alert('Delete failed: ' + err.message); }));
+                window.GeoUI.confirm({
+                  title: 'Delete Forever',
+                  message: 'Permanently delete "' + s.name + '"? This cannot be undone.',
+                  okLabel: 'Delete',
+                  okVariant: 'danger',
+                  variant: 'danger',
+                  icon: 'danger'
+                }).then(function(ok) {
+                  if (!ok) return;
+                  disableWhile(btn, null, fetch('/api/review?id=' + s.id, { method: 'DELETE', headers: { 'x-csrf-token': window._csrfToken || '' } })
+                    .then(function(r) { return r.json().then(function(d) { return { ok: r.ok, data: d }; }); })
+                    .then(function(result) {
+                      if (!result.ok) { showReviewError('Delete failed: ' + (result.data.error || 'Unknown error')); return; }
+                      dropFromSubmissionsCache([s.id]);
+                    })
+                    .catch(function(err) { showReviewError('Delete failed: ' + err.message); }));
+                });
               });
               actions.appendChild(delBtn);
             }
           }
           // Edit button (all statuses)
-          var editBtn = document.createElement('button');
-          editBtn.className = 'review-btn--approve';
-          editBtn.textContent = 'Edit';
-          editBtn.addEventListener('click', function() {
+          var editBtn = makeReviewIconBtn('edit', 'Edit', 'review-btn--approve', function() {
             startInlineEdit(s, item, info, actions);
           });
           actions.appendChild(editBtn);
@@ -1800,10 +1903,12 @@
             tagList.appendChild(item);
           });
 
-          // Tag section select-all (scoped to the section's checkboxes)
+          // Tag section select-all (scoped to the section's checkboxes & search-aware)
           tagControls.querySelector('#tag-select-all-checkbox').addEventListener('change', function() {
             var checked = this.checked;
             tagList.querySelectorAll('.review-item__tag-checkbox input').forEach(function(cb) {
+              var item = cb.closest('.review-item');
+              if (item && item.style.display === 'none') return;
               cb.checked = checked;
               var tid = cb.dataset.tagId;
               if (checked) {
@@ -1819,40 +1924,55 @@
           tagControls.querySelector('#tag-batch-approve-btn').addEventListener('click', function() {
             var ids = Object.keys(tagBatchSelected).filter(function(k) { return tagBatchSelected[k]; });
             if (ids.length === 0) return;
-            if (!confirm('Approve ' + ids.length + ' tag proposal(s)?')) return;
             var btn = this;
-            disableWhile(btn, 'Processing...', fetch('/api/tags', {
-              method: 'PATCH',
-              headers: { 'Content-Type': 'application/json', 'x-csrf-token': window._csrfToken || '' },
-              body: JSON.stringify({ action: 'batch', ids: ids, batch_action: 'approve' })
-            })
-            .then(function(r) { return r.json().then(function(data) { return { ok: r.ok, data: data }; }); })
-            .then(function(result) {
-              if (!result.ok) { alert('Batch approve failed: ' + (result.data.error || 'Unknown error')); return; }
-              clearTagBatchSelection();
-              if (currentModule === 'submissions') loadSubmissions(currentStatus, currentCountry);
-            })
-            .catch(function(err) { alert('Network error: ' + err.message); }));
+            window.GeoUI.confirm({
+              title: 'Approve Tag Proposals',
+              message: 'Approve ' + ids.length + ' tag proposal(s)?',
+              okLabel: 'Approve'
+            }).then(function(ok) {
+              if (!ok) return;
+              disableWhile(btn, 'Processing...', fetch('/api/tags', {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json', 'x-csrf-token': window._csrfToken || '' },
+                body: JSON.stringify({ action: 'batch', ids: ids, batch_action: 'approve' })
+              })
+              .then(function(r) { return r.json().then(function(data) { return { ok: r.ok, data: data }; }); })
+              .then(function(result) {
+                if (!result.ok) { showReviewError('Batch approve failed: ' + (result.data.error || 'Unknown error')); return; }
+                clearTagBatchSelection();
+                if (currentModule === 'submissions') loadSubmissions(currentStatus, currentCountry);
+              })
+              .catch(function(err) { showReviewError('Network error: ' + err.message); }));
+            });
           });
 
           // Tag batch reject
           tagControls.querySelector('#tag-batch-reject-btn').addEventListener('click', function() {
             var ids = Object.keys(tagBatchSelected).filter(function(k) { return tagBatchSelected[k]; });
             if (ids.length === 0) return;
-            if (!confirm('Reject ' + ids.length + ' tag proposal(s)?')) return;
             var btn = this;
-            disableWhile(btn, 'Processing...', fetch('/api/tags', {
-              method: 'PATCH',
-              headers: { 'Content-Type': 'application/json', 'x-csrf-token': window._csrfToken || '' },
-              body: JSON.stringify({ action: 'batch', ids: ids, batch_action: 'reject' })
-            })
-            .then(function(r) { return r.json().then(function(data) { return { ok: r.ok, data: data }; }); })
-            .then(function(result) {
-              if (!result.ok) { alert('Batch reject failed: ' + (result.data.error || 'Unknown error')); return; }
-              clearTagBatchSelection();
-              if (currentModule === 'submissions') loadSubmissions(currentStatus, currentCountry);
-            })
-            .catch(function(err) { alert('Network error: ' + err.message); }));
+            window.GeoUI.confirm({
+              title: 'Reject Tag Proposals',
+              message: 'Reject ' + ids.length + ' tag proposal(s)?',
+              okLabel: 'Reject',
+              okVariant: 'danger',
+              variant: 'danger',
+              icon: 'warning'
+            }).then(function(ok) {
+              if (!ok) return;
+              disableWhile(btn, 'Processing...', fetch('/api/tags', {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json', 'x-csrf-token': window._csrfToken || '' },
+                body: JSON.stringify({ action: 'batch', ids: ids, batch_action: 'reject' })
+              })
+              .then(function(r) { return r.json().then(function(data) { return { ok: r.ok, data: data }; }); })
+              .then(function(result) {
+                if (!result.ok) { showReviewError('Batch reject failed: ' + (result.data.error || 'Unknown error')); return; }
+                clearTagBatchSelection();
+                if (currentModule === 'submissions') loadSubmissions(currentStatus, currentCountry);
+              })
+              .catch(function(err) { showReviewError('Network error: ' + err.message); }));
+            });
           });
 
           // Tag batch clear
@@ -1899,12 +2019,13 @@
       .then(function(r) { return r.json().then(function(data) { return { ok: r.ok, data: data }; }); })
       .then(function(result) {
         if (!result.ok) {
-          alert('Dismiss failed: ' + (result.data.error || 'Unknown error'));
+          showReviewError('Dismiss failed: ' + (result.data.error || 'Unknown error'));
+          return;
         }
-        loadSubmissions(currentStatus, currentCountry);
+        dropFromSubmissionsCache([id]);
       })
       .catch(function(err) {
-        alert('Network error: ' + err.message);
+        showReviewError('Network error: ' + err.message);
         loadSubmissions(currentStatus, currentCountry);
       });
     }
@@ -1917,46 +2038,61 @@
         cardBtns.forEach(function(b) { b.disabled = true; b.style.opacity = '0.6'; b.style.cursor = 'not-allowed'; });
       }
 
-      var reason = '';
-      if (newStatus === 'rejected') {
-        if (!confirm('Reject this submission?')) {
-          // Re-enable buttons since we're aborting
-          if (mapEl) {
-            var btns = mapEl.closest('.review-item').querySelectorAll('button');
-            btns.forEach(function(b) { b.disabled = false; b.style.opacity = ''; b.style.cursor = ''; });
+      function executeReviewAction(reason) {
+        // 单独处理一条 = 多选上下文结束，整批勾选作废 —— 和切 tab、批量通过、批量拒绝一致。
+        // 放在这里而不是各 then/catch 里：上面两个能中止的路径（reject 取消）必须已经返回，
+        // 而一旦真的发了请求，行就要离开当前 tab，留着勾选只会让条子跟着残留。
+        // 注意它不能更早 —— 放在 confirm/prompt 之前的话，取消 reject 也会把勾选清掉。
+        clearBatchSelection();
+
+        fetch('/api/review', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', 'x-csrf-token': window._csrfToken || '' },
+          body: JSON.stringify({ id: id, status: newStatus, reason: reason })
+        })
+        .then(function(r) { return r.json().then(function(data) { return { ok: r.ok, data: data }; }); })
+        .then(function(result) {
+          if (!result.ok) {
+            showReviewError('Action failed: ' + (result.data.error || 'Unknown error'));
+            // 失败要重拉（默认语义会先失效）：本地摘除只适用于成功响应，
+            // 失败时列表必须回到服务端的真实状态。
+            loadSubmissions(currentStatus, currentCountry);
+            return;
           }
-          return;
-        }
-        reason = prompt('Reason (optional):') || '';
+          console.log('review PATCH result:', result.data);
+          dropFromSubmissionsCache([id]);
+        })
+        .catch(function(err) {
+          showReviewError('Network error: ' + err.message);
+          loadSubmissions(currentStatus, currentCountry);
+        });
       }
 
-      // 单独处理一条 = 多选上下文结束，整批勾选作废 —— 和切 tab、批量通过、批量拒绝一致。
-      // 放在这里而不是各 then/catch 里：上面两个能中止的路径（reject 取消）必须已经返回，
-      // 而一旦真的发了请求，行就要离开当前 tab，留着勾选只会让条子跟着残留。
-      // 注意它不能更早 —— 放在 confirm/prompt 之前的话，取消 reject 也会把勾选清掉。
-      clearBatchSelection();
+      if (newStatus === 'rejected') {
+        window.GeoUI.prompt({
+          title: 'Reject Submission',
+          message: 'Optionally enter a reason for rejection:',
+          placeholder: 'Reason (optional)...',
+          required: false,
+          okLabel: 'Reject',
+          okVariant: 'danger',
+          variant: 'danger',
+          icon: 'warning'
+        }).then(function(reason) {
+          if (reason === null) {
+            // Re-enable buttons since we're aborting
+            if (mapEl) {
+              var btns = mapEl.closest('.review-item').querySelectorAll('button');
+              btns.forEach(function(b) { b.disabled = false; b.style.opacity = ''; b.style.cursor = ''; });
+            }
+            return;
+          }
+          executeReviewAction(reason || '');
+        });
+        return;
+      }
 
-      fetch('/api/review', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json', 'x-csrf-token': window._csrfToken || '' },
-        body: JSON.stringify({ id: id, status: newStatus, reason: reason })
-      })
-      .then(function(r) { return r.json().then(function(data) { return { ok: r.ok, data: data }; }); })
-      .then(function(result) {
-        if (!result.ok) {
-          alert('Action failed: ' + (result.data.error || 'Unknown error'));
-          // 失败要重拉（默认语义会先失效）：本地摘除只适用于成功响应，
-          // 失败时列表必须回到服务端的真实状态。
-          loadSubmissions(currentStatus, currentCountry);
-          return;
-        }
-        console.log('review PATCH result:', result.data);
-        dropFromSubmissionsCache([id]);
-      })
-      .catch(function(err) {
-        alert('Network error: ' + err.message);
-        loadSubmissions(currentStatus, currentCountry);
-      });
+      executeReviewAction('');
     }
 
     // Lazy mini-map observer
@@ -2216,7 +2352,7 @@
       info.querySelector('.edit-btn--save').addEventListener('click', function() {
         var btn = this;
         var name = document.getElementById('edit-name-' + s.id).value.trim();
-        if (!name) { alert('Name is required.'); return; }
+        if (!name) { showReviewError('Name is required.'); return; }
 
         var body = {
           action: 'edit',
@@ -2236,13 +2372,13 @@
         .then(function(r) { return r.json().then(function(data) { return { ok: r.ok, data: data }; }); })
         .then(function(result) {
           if (!result.ok) {
-            alert('Edit failed: ' + (result.data.error || 'Unknown error'));
+            showReviewError('Edit failed: ' + (result.data.error || 'Unknown error'));
             return;
           }
           loadSubmissions(currentStatus, currentCountry);
         })
         .catch(function(err) {
-          alert('Network error: ' + err.message);
+          showReviewError('Network error: ' + err.message);
         }));
       });
 
@@ -2309,29 +2445,35 @@
                 }).then(function(r) { return r.json(); })
                   .then(function(d) {
                     if (d.success) { cat.name = val; self.textContent = val; loadTagManager(); }
-                    else { alert('Rename failed: ' + (d.error || 'Unknown error')); }
+                    else { showReviewError('Rename failed: ' + (d.error || 'Unknown error')); }
                   });
               }
 
-              input.addEventListener('keydown', function(e) { if (e.key === 'Enter') { e.preventDefault(); save(); } });
+              input.addEventListener('keydown', function(e) { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); save(); } });
               input.addEventListener('keydown', function(e) { if (e.key === 'Escape') { input.replaceWith(self); } });
               input.addEventListener('blur', function() { save(); });
             });
             header.appendChild(catNameStrong);
             header.appendChild(document.createTextNode(' (' + cat.tags.length + ' tags)'));
 
-            var delBtn = document.createElement('button');
-            delBtn.className = 'review-btn--delete';
-            delBtn.textContent = 'Delete';
-            delBtn.style.cssText = 'font-size:12px;padding:2px 8px;';
-            delBtn.addEventListener('click', function() {
-              if (!confirm('Delete category "' + cat.name + '" and all its tags?')) return;
+            var delBtn = makeReviewIconBtn('delete', 'Delete category', 'review-btn--delete', function() {
               var btn = this;
-              disableWhile(btn, 'Deleting...', fetch('/api/tags?type=category&name=' + encodeURIComponent(cat.name), {
-                method: 'DELETE',
-                headers: { 'x-csrf-token': window._csrfToken || '' }
-              }).then(function() { loadTagManager(); }));
+              window.GeoUI.confirm({
+                title: 'Delete Tag Category',
+                message: 'Delete category "' + cat.name + '" and all its tags?',
+                okLabel: 'Delete',
+                okVariant: 'danger',
+                variant: 'danger',
+                icon: 'danger'
+              }).then(function(ok) {
+                if (!ok) return;
+                disableWhile(btn, null, fetch('/api/tags?type=category&name=' + encodeURIComponent(cat.name), {
+                  method: 'DELETE',
+                  headers: { 'x-csrf-token': window._csrfToken || '' }
+                }).then(function() { loadTagManager(); }));
+              });
             });
+            delBtn.style.marginLeft = 'auto';
             header.appendChild(delBtn);
             section.appendChild(header);
 
@@ -2370,11 +2512,11 @@
                   }).then(function(r) { return r.json(); })
                     .then(function(d) {
                       if (d.success) { tag.name = val; self.textContent = val; }
-                      else { alert('Rename failed: ' + (d.error || 'Unknown error')); }
+                      else { showReviewError('Rename failed: ' + (d.error || 'Unknown error')); }
                     });
                 }
 
-                input.addEventListener('keydown', function(e) { if (e.key === 'Enter') { save(); } });
+                input.addEventListener('keydown', function(e) { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { save(); } });
                 input.addEventListener('keydown', function(e) { if (e.key === 'Escape') { input.replaceWith(self); } });
                 input.addEventListener('blur', function() { save(); });
               });
@@ -2393,7 +2535,7 @@
                   input.placeholder = 'Sub-tag name...';
                   input.style.cssText = 'margin-left:8px;padding:2px 6px;font-size:12px;width:120px;border:1px solid var(--border-warm);border-radius:3px;';
                   input.addEventListener('keydown', function(ev) {
-                    if (ev.key === 'Enter') {
+                    if (ev.key === 'Enter' && !ev.isComposing && ev.keyCode !== 229) {
                       var val = input.value.trim();
                       if (!val) return;
                       disableWhile(input, 'Adding...', fetch('/api/tags', {
@@ -2402,7 +2544,7 @@
                         body: JSON.stringify({ action: 'create_tags_batch', category: cat.name, parent_id: tag.id, names: [val] })
                       }).then(function(r) { return r.json(); })
                         .then(function() { loadTagManager(); })
-                        .catch(function(err) { alert('Add sub-tag failed: ' + err.message); }));
+                        .catch(function(err) { showReviewError('Add sub-tag failed: ' + err.message); }));
                     }
                     if (ev.key === 'Escape') { input.remove(); }
                   });
@@ -2423,13 +2565,22 @@
               delTag.addEventListener('click', function(ev) {
                 ev.stopPropagation();
                 var label = tag.children ? 'Delete "' + tag.name + '" and its sub-tags?' : 'Delete "' + tag.name + '"?';
-                if (!confirm(label)) return;
                 var btn = this;
-                disableWhile(btn, 'Deleting...', fetch('/api/tags?id=' + tag.id + '&type=tag', {
-                  method: 'DELETE',
-                  headers: { 'x-csrf-token': window._csrfToken || '' }
-                }).then(function() { loadTagManager(); })
-                  .catch(function(err) { alert('Delete tag failed: ' + err.message); }));
+                window.GeoUI.confirm({
+                  title: 'Delete Tag',
+                  message: label,
+                  okLabel: 'Delete',
+                  okVariant: 'danger',
+                  variant: 'danger',
+                  icon: 'danger'
+                }).then(function(ok) {
+                  if (!ok) return;
+                  disableWhile(btn, 'Deleting...', fetch('/api/tags?id=' + tag.id + '&type=tag', {
+                    method: 'DELETE',
+                    headers: { 'x-csrf-token': window._csrfToken || '' }
+                  }).then(function() { loadTagManager(); })
+                    .catch(function(err) { showReviewError('Delete tag failed: ' + err.message); }));
+                });
               });
               chip.appendChild(delTag);
               tagList.appendChild(chip);
@@ -2470,7 +2621,7 @@
           document.getElementById('new-category-name').value = '';
           loadTagManager();
         })
-        .catch(function(err) { alert('Create category failed: ' + err.message); }));
+        .catch(function(err) { showReviewError('Create category failed: ' + err.message); }));
     });
 
     // Add tags button
@@ -2489,7 +2640,7 @@
           document.getElementById('batch-tag-names').value = '';
           loadTagManager();
         })
-        .catch(function(err) { alert('Add tags failed: ' + err.message); }));
+        .catch(function(err) { showReviewError('Add tags failed: ' + err.message); }));
     });
 
     // --- Users ---
@@ -2512,17 +2663,30 @@
             var card = document.createElement('div');
             card.style.cssText = 'display:flex;align-items:center;gap:12px;padding:12px 16px;background:var(--paper-light,#faf8f3);border:1px solid var(--border-warm,#e0d8cc);border-radius:var(--radius);margin-bottom:8px;';
 
+            var effectiveName = u.display_name || u.username || 'User';
+            var hasImage = u.avatar_url && !u.avatar_url.includes('cdn.discordapp.com/embed/avatars');
+            var avatarTooltip = (typeof window.formatAvatarTooltip === 'function')
+              ? window.formatAvatarTooltip(effectiveName, u.equipped_title)
+              : effectiveName;
+
             var avatar = document.createElement('img');
-            avatar.src = u.avatar_url || '';
+            avatar.src = hasImage ? u.avatar_url : '';
             avatar.style.cssText = 'width:36px;height:36px;border-radius:50%;object-fit:cover;flex-shrink:0;';
-            avatar.alt = u.username;
-            if (!u.avatar_url) {
+            avatar.alt = effectiveName;
+            avatar.title = avatarTooltip;
+            if (!hasImage) {
               avatar.style.display = 'none';
             }
 
             var placeholder = document.createElement('div');
-            placeholder.style.cssText = 'width:36px;height:36px;border-radius:50%;background:var(--ink-charcoal,#333);color:#fff;display:' + (u.avatar_url ? 'none' : 'flex') + ';align-items:center;justify-content:center;font-weight:700;font-size:16px;flex-shrink:0;';
-            placeholder.textContent = u.username.charAt(0).toUpperCase();
+            placeholder.style.cssText = 'width:36px;height:36px;border-radius:50%;background:var(--ink-charcoal,#333);color:#fff;display:' + (hasImage ? 'none' : 'flex') + ';align-items:center;justify-content:center;font-weight:700;font-size:16px;flex-shrink:0;';
+            placeholder.textContent = (effectiveName.charAt(0) || '?').toUpperCase();
+            placeholder.title = avatarTooltip;
+
+            avatar.onerror = function() {
+              this.style.display = 'none';
+              placeholder.style.display = 'flex';
+            };
 
             var info = document.createElement('div');
             info.style.cssText = 'flex:1;min-width:0;';
@@ -2563,18 +2727,24 @@
                 });
                 pill.addEventListener('click', function() {
                   if (r === u.role) return;
-                  if (!confirm('Change "' + u.username + '" role from ' + u.role + ' to ' + r + '?')) return;
-                  fetch('/api/users', {
-                    method: 'PATCH',
-                    headers: { 'Content-Type': 'application/json', 'x-csrf-token': window._csrfToken || '' },
-                    body: JSON.stringify({ id: u.id, role: r })
-                  })
-                  .then(function(res) { return res.json().then(function(d) { return { ok: res.ok, data: d }; }); })
-                  .then(function(result) {
-                    if (!result.ok) { alert('Failed: ' + (result.data.error || 'Unknown error')); }
-                    loadUsers();
-                  })
-                  .catch(function(err) { alert('Error: ' + err.message); loadUsers(); });
+                  window.GeoUI.confirm({
+                    title: 'Change User Role',
+                    message: 'Change "' + u.username + '" role from ' + u.role + ' to ' + r + '?',
+                    okLabel: 'Change Role'
+                  }).then(function(ok) {
+                    if (!ok) return;
+                    fetch('/api/users', {
+                      method: 'PATCH',
+                      headers: { 'Content-Type': 'application/json', 'x-csrf-token': window._csrfToken || '' },
+                      body: JSON.stringify({ id: u.id, role: r })
+                    })
+                    .then(function(res) { return res.json().then(function(d) { return { ok: res.ok, data: d }; }); })
+                    .then(function(result) {
+                      if (!result.ok) { showReviewError('Failed: ' + (result.data.error || 'Unknown error')); }
+                      loadUsers();
+                    })
+                    .catch(function(err) { showReviewError('Error: ' + err.message); loadUsers(); });
+                  });
                 });
               }
               pillGroup.appendChild(pill);
@@ -2599,18 +2769,27 @@
               banBtn.addEventListener('click', function() {
                 var newStatus = banned ? 'active' : 'banned';
                 var action = newStatus === 'banned' ? 'Ban' : 'Unban';
-                if (!confirm(action + ' user "' + u.username + '"? ' + (banned ? 'They will regain full access.' : 'They will be unable to log in.'))) return;
-                fetch('/api/users', {
-                  method: 'PATCH',
-                  headers: { 'Content-Type': 'application/json', 'x-csrf-token': window._csrfToken || '' },
-                  body: JSON.stringify({ id: u.id, status: newStatus })
-                })
-                .then(function(r) { return r.json().then(function(data) { return { ok: r.ok, data: data }; }); })
-                .then(function(result) {
-                  if (!result.ok) { alert('Failed: ' + (result.data.error || 'Unknown error')); return; }
-                  loadUsers();
-                })
-                .catch(function(err) { alert('Error: ' + err.message); });
+                window.GeoUI.confirm({
+                  title: action + ' User',
+                  message: action + ' user "' + u.username + '"? ' + (banned ? 'They will regain full access.' : 'They will be unable to log in.'),
+                  okLabel: action,
+                  okVariant: newStatus === 'banned' ? 'danger' : 'primary',
+                  variant: newStatus === 'banned' ? 'danger' : 'warning',
+                  icon: 'warning'
+                }).then(function(ok) {
+                  if (!ok) return;
+                  fetch('/api/users', {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json', 'x-csrf-token': window._csrfToken || '' },
+                    body: JSON.stringify({ id: u.id, status: newStatus })
+                  })
+                  .then(function(r) { return r.json().then(function(data) { return { ok: r.ok, data: data }; }); })
+                  .then(function(result) {
+                    if (!result.ok) { showReviewError('Failed: ' + (result.data.error || 'Unknown error')); return; }
+                    loadUsers();
+                  })
+                  .catch(function(err) { showReviewError('Error: ' + err.message); });
+                });
               });
               nameRow.appendChild(banBtn);
             }
@@ -2626,6 +2805,10 @@
             card.appendChild(placeholder);
             card.appendChild(info);
             grid.appendChild(card);
+
+            if ((u.equipped_title || u.equipped_tier) && typeof window.applyAvatarDecoration === 'function') {
+              window.applyAvatarDecoration(hasImage ? avatar : placeholder, u.equipped_title, u.equipped_tier, { userName: effectiveName });
+            }
           });
           markShown('users', key);
         })
@@ -2808,11 +2991,8 @@
               });
               actions.appendChild(approveBtn);
             }
-            var deleteBtn = document.createElement('button');
-            deleteBtn.className = 'review-btn--delete';
-            deleteBtn.textContent = 'Delete';
-            deleteBtn.addEventListener('click', function() {
-              disableWhile(deleteBtn, 'Deleting…', fetch('/api/review', {
+            var deleteBtn = makeReviewIconBtn('delete', 'Delete note', 'review-btn--delete', function() {
+              disableWhile(deleteBtn, null, fetch('/api/review', {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json', 'x-csrf-token': window._csrfToken || '' },
                 body: JSON.stringify({ action: 'note_delete', id: n.id })
@@ -2837,6 +3017,60 @@
         });
     }
 
+    var _visitorData = [];
+    var _visitorSort = { key: 'last_visit', dir: 'desc' };
+    var _analyticsReqSeq = 0;
+
+    function renderAnalyticsVisitors() {
+      var sorted = _visitorData.slice().sort(function(a, b) {
+        var va, vb;
+        if (_visitorSort.key === 'last_visit') {
+          va = new Date(a.last_visit).getTime() || 0;
+          vb = new Date(b.last_visit).getTime() || 0;
+        } else {
+          va = a.visits || 0;
+          vb = b.visits || 0;
+        }
+        return _visitorSort.dir === 'desc' ? vb - va : va - vb;
+      });
+      var visitorsBody = document.getElementById('visitors-tbody');
+      if (!visitorsBody) return;
+      visitorsBody.innerHTML = '';
+      sorted.forEach(function(v) {
+        var tr = document.createElement('tr');
+        tr.style.borderBottom = '1px solid #f0ede6';
+        var lastVisit = '';
+        try { lastVisit = new Date(v.last_visit).toLocaleString('en-US', { month:'short', day:'numeric', hour:'2-digit', minute:'2-digit' }); } catch(e) {}
+        tr.innerHTML = '<td style="padding:6px 8px;">' + escapeHtml(v.username) + '</td>'
+          + '<td style="padding:6px 8px;">' + v.visits + '</td>'
+          + '<td style="padding:6px 8px;white-space:nowrap;">' + lastVisit + '</td>';
+        visitorsBody.appendChild(tr);
+      });
+      var arrowVisits = document.querySelector('#visitors-sort-visits .sort-arrow');
+      var arrowLast = document.querySelector('#visitors-sort-last .sort-arrow');
+      if (arrowVisits) arrowVisits.textContent = _visitorSort.key === 'visits' ? (_visitorSort.dir === 'desc' ? '▼' : '▲') : '';
+      if (arrowLast) arrowLast.textContent = _visitorSort.key === 'last_visit' ? (_visitorSort.dir === 'desc' ? '▼' : '▲') : '';
+    }
+
+    (function bindVisitorSortOnce() {
+      var visitsBtn = document.getElementById('visitors-sort-visits');
+      var lastBtn = document.getElementById('visitors-sort-last');
+      if (visitsBtn) {
+        visitsBtn.addEventListener('click', function() {
+          _visitorSort.dir = (_visitorSort.key === 'visits' && _visitorSort.dir === 'desc') ? 'asc' : 'desc';
+          _visitorSort.key = 'visits';
+          renderAnalyticsVisitors();
+        });
+      }
+      if (lastBtn) {
+        lastBtn.addEventListener('click', function() {
+          _visitorSort.dir = (_visitorSort.key === 'last_visit' && _visitorSort.dir === 'desc') ? 'asc' : 'desc';
+          _visitorSort.key = 'last_visit';
+          renderAnalyticsVisitors();
+        });
+      }
+    })();
+
     function loadAnalytics() {
       var range = document.getElementById('analytics-range').value;
       var key = 'analytics|' + range;
@@ -2844,6 +3078,7 @@
       // 缓存就整个跳过。需要强制刷新时由 Reload 按钮先 invalidate（它顺手清掉 _shown）。
       // 换 range 也是一个新的 key，天然走「第一次看」的路径。
       if (skipIfCached('analytics', key, { reuse: true })) return Promise.resolve();
+      var seq = ++_analyticsReqSeq;
       var loadingEl = document.getElementById('analytics-loading');
       if (loadingEl) loadingEl.hidden = false;
       clearAnalyticsError();
@@ -2862,6 +3097,7 @@
         fetchOnce(key, '/api/pageview?action=stats&range=' + encodeURIComponent(range), parseJSON)
       ])
         .then(function(results) {
+          if (seq !== _analyticsReqSeq || document.getElementById('analytics-range').value !== range) return;
           var chartOk = results[0];
           var data = results[1];
           // Summary cards
@@ -2895,61 +3131,10 @@
             pagesList.appendChild(row);
           });
 
-          // Visitor summary — client-side sortable
-          var visitorData = data.visitors || [];
-          var visitorSort = { key: 'last_visit', dir: 'desc' };  // default: most recent first
-
-          function renderVisitors() {
-            var sorted = visitorData.slice().sort(function(a, b) {
-              var va, vb;
-              if (visitorSort.key === 'last_visit') {
-                va = new Date(a.last_visit).getTime() || 0;
-                vb = new Date(b.last_visit).getTime() || 0;
-              } else {
-                va = a.visits || 0;
-                vb = b.visits || 0;
-              }
-              return visitorSort.dir === 'desc' ? vb - va : va - vb;
-            });
-            var visitorsBody = document.getElementById('visitors-tbody');
-            visitorsBody.innerHTML = '';
-            sorted.forEach(function(v) {
-              var tr = document.createElement('tr');
-              tr.style.borderBottom = '1px solid #f0ede6';
-              var lastVisit = '';
-              try { lastVisit = new Date(v.last_visit).toLocaleString('en-US', { month:'short', day:'numeric', hour:'2-digit', minute:'2-digit' }); } catch(e) {}
-              tr.innerHTML = '<td style="padding:6px 8px;">' + escapeHtml(v.username) + '</td>'
-                + '<td style="padding:6px 8px;">' + v.visits + '</td>'
-                + '<td style="padding:6px 8px;white-space:nowrap;">' + lastVisit + '</td>';
-              visitorsBody.appendChild(tr);
-            });
-            // Update sort arrows
-            var arrowVisits = document.querySelector('#visitors-sort-visits .sort-arrow');
-            var arrowLast = document.querySelector('#visitors-sort-last .sort-arrow');
-            if (arrowVisits) arrowVisits.textContent = visitorSort.key === 'visits' ? (visitorSort.dir === 'desc' ? '▼' : '▲') : '';
-            if (arrowLast) arrowLast.textContent = visitorSort.key === 'last_visit' ? (visitorSort.dir === 'desc' ? '▼' : '▲') : '';
-          }
-
-          document.getElementById('visitors-sort-visits').addEventListener('click', function() {
-            if (visitorSort.key === 'visits') {
-              visitorSort.dir = visitorSort.dir === 'desc' ? 'asc' : 'desc';
-            } else {
-              visitorSort.key = 'visits';
-              visitorSort.dir = 'desc';
-            }
-            renderVisitors();
-          });
-          document.getElementById('visitors-sort-last').addEventListener('click', function() {
-            if (visitorSort.key === 'last_visit') {
-              visitorSort.dir = visitorSort.dir === 'desc' ? 'asc' : 'desc';
-            } else {
-              visitorSort.key = 'last_visit';
-              visitorSort.dir = 'desc';
-            }
-            renderVisitors();
-          });
-
-          renderVisitors();
+          // Visitor summary — client-side sortable (listeners bound once at module scope)
+          _visitorData = data.visitors || [];
+          _visitorSort = { key: 'last_visit', dir: 'desc' };
+          renderAnalyticsVisitors();
 
           // Recent visitors
           var tbody = document.getElementById('recent-tbody');
@@ -3105,13 +3290,19 @@
         arrowRight.addEventListener('click', function() {
           _showReviewSvIndex(overlay, (overlay._svModalIndex || 0) + 1);
         });
+        document.addEventListener('keydown', function(e) {
+          if (e.key === 'Escape' && !overlay.hidden) {
+            overlay.hidden = true;
+            document.getElementById('sv-modal-iframe').src = '';
+          }
+        });
       }
     }
   </script>
 
-  <div class="sv-modal-overlay" id="sv-modal" hidden>
+  <div class="sv-modal-overlay" id="sv-modal" role="dialog" aria-modal="true" aria-label="Street View preview" hidden>
     <div class="sv-modal-container">
-      <button class="sv-modal-close" id="sv-modal-close">&times;</button>
+      <button type="button" class="sv-modal-close" id="sv-modal-close" aria-label="Close street view"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
       <iframe id="sv-modal-iframe" class="sv-modal-iframe" allowfullscreen
               loading="lazy" referrerpolicy="no-referrer-when-downgrade"
               title="Street View panorama"></iframe>

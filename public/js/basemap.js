@@ -20,8 +20,12 @@
     var btnOsm = null;
     var btnGoogle = null;
 
-    // 极简提示（不依赖页面级 showToast；explore/submit 均无全局 showToast）
+    // 极简提示（统一走 GeoUI.toast，带兜底回退）
     function notify(msg) {
+      if (window.GeoUI && typeof window.GeoUI.toast === 'function') {
+        window.GeoUI.toast(msg, { id: 'basemap-toast', type: 'warning', duration: 3500 });
+        return;
+      }
       var el = document.createElement('div');
       el.className = 'basemap-toast';
       el.textContent = msg;

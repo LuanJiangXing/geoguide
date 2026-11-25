@@ -119,10 +119,13 @@
     // Header
     var header = document.createElement('div');
     header.className = 'compare-overlay__header';
+    var closeSvg = typeof geoguideIconSvg === 'function'
+      ? geoguideIconSvg('close')
+      : '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>';
     header.innerHTML =
       '<h2 class="compare-overlay__title">Compare</h2>' +
       '<div class="compare-overlay__header-actions">' +
-        '<button class="icon-btn compare-overlay__close" title="Exit compare">&times;</button>' +
+        '<button type="button" class="icon-btn compare-overlay__close" title="Exit compare" aria-label="Exit compare">' + closeSvg + '</button>' +
       '</div>';
 
     // Column builder
@@ -286,13 +289,15 @@
         col.appendChild(tagsDiv);
       }
 
-      // Reactions
+      // Reactions (reuse shared modal cache when available)
       var reactionsDiv = document.createElement('div');
       reactionsDiv.className = 'compare-col__reactions';
       reactionsDiv.innerHTML = '<span style="font-size:12px;color:var(--ink-subtle);">Loading...</span>';
       col.appendChild(reactionsDiv);
-      fetch('/api/reactions?region_id=' + encodeURIComponent(region.id))
-        .then(function(r) { return r.json(); })
+      var reactionsReq = (typeof window._getReactions === 'function')
+        ? window._getReactions(region.id)
+        : fetch('/api/reactions?region_id=' + encodeURIComponent(region.id)).then(function(r) { return r.json(); });
+      reactionsReq
         .then(function(data) {
           if (window._renderReactionRow) {
             window._renderReactionRow(reactionsDiv, region.id, data);

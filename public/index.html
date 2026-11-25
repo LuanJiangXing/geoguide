@@ -29,10 +29,18 @@
        requests — they are deliberately absent. -->
   <link rel="dns-prefetch" href="https://flagcdn.com" />
   <script src="js/theme.js?v=3"></script>
-  <link rel="stylesheet" href="css/style.css?v=171" />
+  <link rel="stylesheet" href="css/style.css?v=195" />
   <script>
     // Batch 1 — cards/map core data: countries only, render as soon as it arrives
-    window.__homeDataCore = fetch('/api/countries').then(function(r) { return r.json(); });
+    window.__homeDataCore = fetch('/api/countries').then(function(r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    });
+    // Preload 1.2MB world.svg in parallel instead of waiting behind countries + contributors
+    window.__worldSvgPromise = fetch('images/world.svg?v=4').then(function(r) {
+      if (!r.ok) throw new Error('world.svg HTTP ' + r.status);
+      return r.text();
+    });
     // Contributors for hero stats & constellation: small fast JSON (~79ms), preloaded in head
     window.__homeContribData = fetch('/api/submissions?action=contributors&limit=0').then(function(r) { return r.json(); }).catch(function() { return { contributors: [] }; });
     // Batch 2 — remaining homepage sections: render together only after all arrive.
@@ -105,7 +113,7 @@
   <div id="proposal-modal" class="proposal-modal" role="dialog" aria-modal="true" aria-labelledby="proposal-modal-title" hidden>
     <div class="proposal-modal__header">
       <h3 id="proposal-modal-title">Propose a New Country / Region</h3>
-      <button class="proposal-modal__close" id="proposal-modal-close" aria-label="Close">&times;</button>
+      <button class="proposal-modal__close" id="proposal-modal-close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
     </div>
     <div class="proposal-modal__body">
       <div class="proposal-section">
@@ -180,7 +188,7 @@
         </button>
         <div class="constellation__info-panel" id="constellation-info-panel" hidden>
           <p class="constellation__info-title">Contributors</p>
-          <p>The 20 contributors with the most approved submissions. Each disc is sized
+          <p>The 25 contributors with the most approved submissions. Each disc is sized
              by that contributor's submission count, and the flags underneath are the
              countries they have contributed to most.</p>
           <p>Flags come from flagcdn.com and avatars from Discord.</p>
@@ -223,7 +231,7 @@
                 aria-selected="false" aria-controls="recent-list">Mine</button>
       </div>
     </div>
-    <div class="recent-updates__list" id="recent-list"></div>
+    <div class="recent-updates__list recent-timeline" id="recent-list"></div>
     <div class="recent-updates__loading" id="recent-loading">
       <span>Loading...</span>
     </div>
@@ -255,12 +263,14 @@
   </section>
 
   <footer class="footer" id="site-footer" hidden>
-    <p><a class="footer-icon footer-icon--discord" href="https://discord.gg/j2BCMV4aYD" target="_blank" rel="noopener" aria-label="Discord"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" class="footer-icon__svg"><path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028 14.09 14.09 0 0 0 1.226-1.994.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/></svg></a> &middot; <a class="footer-icon footer-icon--bilibili" href="https://space.bilibili.com/1641506378" target="_blank" rel="noopener" aria-label="bilibili"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" class="footer-icon__svg"><rect x="2" y="4" width="20" height="14" rx="2" stroke="currentColor" stroke-width="2" fill="none"/><circle cx="8" cy="2.5" r="1.2" fill="currentColor"/><circle cx="16" cy="2.5" r="1.2" fill="currentColor"/><polygon points="10,9 10,14 15,11.5" fill="currentColor"/></svg></a> &middot; Made by <a href="https://www.geoguessr.com/user/64e6ba36551e359321874de7" target="_blank" rel="noopener" style="color:inherit;text-decoration:underline;">Luoyang</a> &middot; &copy; 2026 GeoGuide &middot; Guides licensed under <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener" style="color:inherit;text-decoration:underline;">CC BY-NC-SA 4.0</a></p>
+    <p><a class="footer-icon footer-icon--discord" href="https://discord.gg/j2BCMV4aYD" target="_blank" rel="noopener" aria-label="Discord"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" class="footer-icon__svg" aria-hidden="true"><path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028 14.09 14.09 0 0 0 1.226-1.994.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/></svg></a> &middot; <a class="footer-icon footer-icon--bilibili" href="https://space.bilibili.com/1641506378" target="_blank" rel="noopener" aria-label="bilibili"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" class="footer-icon__svg" aria-hidden="true"><rect x="2" y="4" width="20" height="14" rx="2" stroke="currentColor" stroke-width="2" fill="none"/><circle cx="8" cy="2.5" r="1.2" fill="currentColor"/><circle cx="16" cy="2.5" r="1.2" fill="currentColor"/><polygon points="10,9 10,14 15,11.5" fill="currentColor"/></svg></a> &middot; Made by <a href="https://www.geoguessr.com/user/64e6ba36551e359321874de7" target="_blank" rel="noopener" style="color:inherit;text-decoration:underline;">Luoyang</a> &middot; &copy; 2026 GeoGuide &middot; Guides licensed under <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener" style="color:inherit;text-decoration:underline;">CC BY-NC-SA 4.0</a></p>
     <p class="footer__attribution">World map: <a href="https://www.npmjs.com/package/@svg-maps/world" target="_blank" rel="noopener" style="color:inherit;text-decoration:underline;">@svg-maps/world</a> (CC BY 4.0) · China boundary: <a href="https://datav.aliyun.com/portal/school/atlas/area_selector" target="_blank" rel="noopener" style="color:inherit;text-decoration:underline;">DataV.GeoAtlas</a> · Twemoji: <a href="https://github.com/twitter/twemoji" target="_blank" rel="noopener" style="color:inherit;text-decoration:underline;">twitter/twemoji</a> (CC BY 4.0) · Source icons: <a href="https://www.plonkit.net" target="_blank" rel="noopener" style="color:inherit;text-decoration:underline;">Plonk It</a> · <a href="https://rmrg.me" target="_blank" rel="noopener" style="color:inherit;text-decoration:underline;">RMRG</a> (CC BY-NC-SA 4.0)</p>
   </footer>
 
-  <script src="js/auth.js?v=12"></script>
-  <script src="js/utils.js?v=28"></script>
+  <script src="js/decorations.js?v=2"></script>
+  <script src="js/auth.js?v=13"></script>
+  <script src="js/guest-gate.js?v=2"></script>
+  <script src="js/utils.js?v=31"></script>
   <script src="js/world-map.js?v=19"></script>
   <script>
   /* ============================================================
@@ -286,14 +296,14 @@
 
     /* 所有可调数字集中在这里 —— 这里是**唯一**的调参处。
        滑杆面板是刻意移除的，不是丢了：参数已经锁定为
-       contributors=20、speed=0.3、size=1.0、连线 150px（桌面 860px 画布）。
-       要调就改这里的数字，然后重新量一遍节点间隙再下结论 —— 20 个节点在 860×500 上
+       contributors=25、speed=0.3、size=1.0、连线 150px（桌面 860px 画布）。
+       要调就改这里的数字，然后重新量一遍节点间隙再下结论 —— 25 个节点在 860×500 上
        本来就挤（最紧的一对只有 ~2px 边缘余量），动任何一个都会改变重叠情况。
        不要因为看不到滑杆就把它们加回来。 */
     var CONFIG = {
-      // 锁定 20 是出货值。窄屏上限仍是 6，与 20 无关 —— 它是**几何**约束，不是滑杆的
-      // 遗留：288px 宽的画布塞不下 20 个节点，n=6 在这里实测有 +38.09px 的间隙余量。
-      contributors: { min: 6, max: 20, maxNarrow: 6, narrowPx: 500 },
+      // 锁定 25 是出货值。窄屏上限仍是 6，与 25 无关 —— 它是**几何**约束，不是滑杆的
+      // 遗留：288px 宽的画布塞不下 25 个节点，n=6 在这里实测有 +38.09px 的间隙余量。
+      contributors: { min: 6, max: 25, maxNarrow: 6, narrowPx: 500 },
       speed: 0.3,        // 漂移速度倍率。basePeriodSec / speed = 一个周期（默认 20s）
       size: 1.0,         // 尺寸倍率（已锁定）。与 sizeBase 一起在 clamp **之后**乘进半径
       // 以 860px 桌面画布为基准换算成比例。存比例而不是绝对 px 是承重的（prd R4）：
@@ -363,6 +373,7 @@
     var nodes = [];
     var imgCache = null;        // Map<user_id, {img, state}> —— 见 entryFor()
     var flagCache = null;       // Map<country_id, {img, state, code}> —— 见 flagSlotFor()
+    var badgeCache = new Map(); // Map<type, {img, ready}>
     var colors = null;
 
     var width = 0, height = 0, dpr = 1, measured = false;
@@ -415,7 +426,7 @@
       // 两者都退化成"首字母圆盘"，绝不留一个空洞。
       e.img.onload = function() { e.state = 'ready'; };
       e.img.onerror = function() { e.state = 'failed'; };
-      if (c.avatar_url) {
+      if (c.avatar_url && !c.avatar_url.includes('cdn.discordapp.com/embed/avatars')) {
         e.img.src = c.avatar_url;
       } else {
         e.state = 'failed';
@@ -465,6 +476,7 @@
       var info = (window._countryMap || {})[cid];
       var code = info && info.flag ? info.flag : '';
       e = { img: new Image(), state: 'loading', code: code };
+      e.img.decoding = 'async';
       // 任一失败都不留破图、不留空洞，少画那一面（与头像 'failed' 同一纪律）。
       e.img.onload = function() { e.state = 'ready'; };
       e.img.onerror = function() { e.state = 'failed'; };
@@ -472,6 +484,45 @@
       else e.state = 'failed';
       flagCache.set(cid, e);
       return e;
+    }
+
+    function getBadgeImg(type) {
+      if (!type) return null;
+      var cached = badgeCache.get(type);
+      if (cached) return cached;
+
+      var svg = null;
+      var w = 24, h = 24;
+      if (type === 'crown') { svg = window.CROWN_SVG; w = 40; h = 28; }
+      else if (type === 'star') svg = window.STAR_MEDAL_SVG;
+      else if (type === 'compass') svg = window.COMPASS_SVG;
+      else if (type === 'scout') svg = window.SCOUT_SVG;
+      else if (type === 'explorer') svg = window.EXPLORER_SVG;
+      else if (type === 'navigator') svg = window.NAVIGATOR_SVG;
+      else if (type === 'pioneer') { svg = window.PIONEER_SVG; w = 32; h = 32; }
+      else if (type === 'trailblazer') svg = window.TRAILBLAZER_SVG;
+      else if (type === 'legend') svg = window.LEGEND_SVG;
+      else if (type === 'sovereign') { svg = window.SOVEREIGN_SVG; w = 34; h = 34; }
+
+      if (!svg) return null;
+      if (svg.indexOf('width=') === -1) {
+        svg = svg.replace('<svg ', '<svg width="' + w + '" height="' + h + '" ');
+      }
+      var img = new Image();
+      var entry = { img: img, ready: false };
+      img.onload = function() {
+        entry.ready = true;
+        if (reduced) renderNow();
+      };
+      img.onerror = function() {
+        entry.ready = false;
+      };
+      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+      if (img.complete && img.naturalWidth > 0) {
+        entry.ready = true;
+      }
+      badgeCache.set(type, entry);
+      return entry;
     }
 
     // ---- 布局：锚点必须是 (index, n) 的纯函数 ----
@@ -561,18 +612,18 @@
     //
     // 这是"排开"，不是"随机抖动"：没有 Math.random()、不读时钟，遍历顺序固定，
     // 所以位置仍然是 (名单, 画布尺寸) 的纯函数 —— resize 重算一遍得到同一个结果。
-    var RELAX = { iterations: 14, pad: 6 };
+    var RELAX = { iterations: 20, pad: 8 };
 
     // 一个节点实际占的矩形：横向取名字/国旗行/提交数里最宽的那个，纵向从名字顶端
     // 到提交数底端。四个角是空的（名字只在圆盘上方、国旗只在下方），所以这是个
     // **保守**的框 —— 宁可多推一点，也不要让两块文字压在一起。
     function labelBox(n) {
-      var halfW = Math.max(n.nameW, n.flagTotalW, n.countW) / 2;
+      var halfW = Math.max(n.nameMax || n.nameW, n.flagTotalW, n.countW) / 2 + (n.ampX || 0);
       return {
         l: n.baseX - halfW,
         r: n.baseX + halfW,
-        t: n.baseY - n.r - CONFIG.textGap - n.nameSize,
-        b: n.baseY + n.r + CONFIG.textGap + CONFIG.flag.h + CONFIG.flag.gapToCount + n.countSize
+        t: n.baseY - n.r - CONFIG.textGap - n.nameSize - (n.ampY || 0),
+        b: n.baseY + n.r + CONFIG.textGap + CONFIG.flag.h + CONFIG.flag.gapToCount + n.countSize + (n.ampY || 0)
       };
     }
 
@@ -697,6 +748,9 @@
         out.push({
           user_id: c.user_id,
           username: c.username || 'Unknown',
+          display_name: c.display_name || null,
+          equipped_title: c.equipped_title || null,
+          equipped_tier: c.equipped_tier || null,
           count: c.count || 0,
           entry: entryFor(c),
           xR: a.xR, yR: a.yR, r: r,
@@ -879,7 +933,7 @@
         ctx.font = '600 ' + Math.max(11, Math.round(r * 0.9)) + 'px ' + FONT_STACK;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(firstLetter(node.username), node.cx, node.cy + 1);
+        ctx.fillText(firstLetter(node.display_name || node.username), node.cx, node.cy + 1);
         ctx.restore();
       }
       // state === 'loading' 时只剩空圆盘 —— 中性占位，不是空白洞。
@@ -890,6 +944,9 @@
       ctx.strokeStyle = hot ? colors.soil : colors.border;
       ctx.lineWidth = hot ? 2 : 1;
       ctx.stroke();
+
+      // 绘制头像装饰（称号皇冠与段位勋章）
+      drawNodeDecorations(node);
 
       // 名字在圆盘**上方**，国旗行 + 提交数在下，都居中、都不压在脸上。
       // 提交数是裸数字（节点很小，标题已说明在数什么），完整说法由 .sr-only 镜像承担。
@@ -926,6 +983,72 @@
       ctx.textBaseline = 'top';
       ctx.fillStyle = colors.faded;
       ctx.fillText(String(node.count), node.cx, flagTop + CONFIG.flag.h + CONFIG.flag.gapToCount);
+    }
+
+    function drawNodeDecorations(node) {
+      if (!node) return;
+      var titleId = node.equipped_title;
+      var tierId = node.equipped_tier;
+      if (!titleId && !tierId) return;
+
+      var parsedTitle = (typeof window.parseTitle === 'function') ? window.parseTitle(titleId) : null;
+      var parsedTier = (typeof window.parseTitle === 'function') ? window.parseTitle(tierId) : null;
+
+      if (parsedTitle && parsedTitle.category === 'progression' && !parsedTier) {
+        parsedTier = parsedTitle;
+        parsedTitle = null;
+      }
+
+      var r = node.r;
+
+      // 1. 段位勋章（右下角约 45°）
+      if (parsedTier && parsedTier.type) {
+        var tierEntry = getBadgeImg(parsedTier.type);
+        if (tierEntry && tierEntry.ready && tierEntry.img) {
+          var bw = clamp(Math.round(r * 0.85), 14, 24);
+          var bh = bw;
+          var bx = node.cx + r * 0.68 - bw * 0.45;
+          var by = node.cy + r * 0.68 - bh * 0.45;
+          ctx.save();
+          ctx.shadowColor = 'rgba(0, 0, 0, 0.35)';
+          ctx.shadowBlur = 3;
+          ctx.shadowOffsetY = 1;
+          ctx.drawImage(tierEntry.img, bx, by, bw, bh);
+          ctx.restore();
+        }
+      }
+
+      // 2. 荣誉称号（皇冠 / 星芒 / 罗盘）
+      if (parsedTitle && parsedTitle.type) {
+        var titleEntry = getBadgeImg(parsedTitle.type);
+        if (titleEntry && titleEntry.ready && titleEntry.img) {
+          ctx.save();
+          ctx.shadowColor = 'rgba(0, 0, 0, 0.35)';
+          ctx.shadowBlur = 3;
+          ctx.shadowOffsetY = 1;
+
+          if (parsedTitle.type === 'crown') {
+            var cw = clamp(Math.round(r * 1.05), 16, 30);
+            var ch = Math.round(cw * 28 / 40);
+            var cx = node.cx - cw / 2;
+            var cy = node.cy - r - ch * 0.35;
+            ctx.drawImage(titleEntry.img, cx, cy, cw, ch);
+          } else if (parsedTitle.type === 'star') {
+            var sw = clamp(Math.round(r * 0.75), 12, 22);
+            var sh = sw;
+            var sx = parsedTier ? (node.cx - r * 0.68 - sw * 0.55) : (node.cx + r * 0.68 - sw * 0.45);
+            var sy = parsedTier ? (node.cy - r * 0.68 - sh * 0.55) : (node.cy + r * 0.68 - sh * 0.45);
+            ctx.drawImage(titleEntry.img, sx, sy, sw, sh);
+          } else if (parsedTitle.type === 'compass') {
+            var pw = clamp(Math.round(r * 0.75), 12, 22);
+            var ph = pw;
+            var px = node.cx - r * 0.68 - pw * 0.55;
+            var py = node.cy - r * 0.68 - ph * 0.55;
+            ctx.drawImage(titleEntry.img, px, py, pw, ph);
+          }
+          ctx.restore();
+        }
+      }
     }
 
     // ---- 生命周期：三个闸门 ----
@@ -1012,12 +1135,21 @@
         }
         if (found !== hovered) {
           hovered = found;
+          if (found) {
+            var cName = found.display_name || found.username || 'Contributor';
+            canvas.title = (typeof window.formatAvatarTooltip === 'function')
+              ? window.formatAvatarTooltip(cName, found.equipped_title, found.equipped_tier)
+              : cName;
+          } else {
+            canvas.title = '';
+          }
           // 节点不可点击（没有公开的贡献者页面），所以不改 cursor —— 指针变手
           // 会承诺一个并不存在的跳转。
           if (reduced) renderNow();
         }
       });
       canvas.addEventListener('mouseleave', function() {
+        canvas.title = '';
         if (hovered) { hovered = null; if (reduced) renderNow(); }
       });
     }
@@ -1112,7 +1244,9 @@
               var s = flagCache.get(cid);
               return (s && s.state) || 'missing';
             });
-            return { username: n.username, count: n.count, xR: n.xR, yR: n.yR,
+            return { username: n.username, display_name: n.display_name,
+                     equipped_title: n.equipped_title, equipped_tier: n.equipped_tier,
+                     count: n.count, xR: n.xR, yR: n.yR,
                      cx: n.cx, cy: n.cy, r: n.r, imgState: n.entry.state,
                      nameText: n.nameText, nameW: n.nameW, nameSize: n.nameSize,
                      nameMax: n.nameMax, countSize: n.countSize,
@@ -1226,6 +1360,7 @@
         flag.src = 'https://flagcdn.com/w160/' + c.flag + '.png';
         flag.alt = c.name;
         flag.loading = 'lazy';
+        flag.decoding = 'async';
         flag.onerror = function() { this.style.display = 'none'; };
         var nameEl = document.createElement('div');
         nameEl.className = 'country-card__name';
@@ -1279,6 +1414,7 @@
           img.alt = c.name;
           img.title = c.name + ': ' + (c.region_count || 0) + ' metas';
           img.loading = 'lazy';
+          img.decoding = 'async';
           img.onerror = function() { this.style.display = 'none'; };
           flagsEl.appendChild(img);
         });
@@ -1291,16 +1427,20 @@
 
         avatarsEl.innerHTML = '';
         top5Contribs.forEach(function(u) {
-          var name = u.username || 'Contributor';
+          var name = u.display_name || u.username || 'Contributor';
           var count = u.count != null ? u.count : (u.cnt || 0);
-          var title = name + ': ' + count + ' contributions';
-          if (u.avatar_url) {
+          var title = (typeof window.formatAvatarTooltip === 'function')
+            ? window.formatAvatarTooltip(name, u.equipped_title, u.equipped_tier)
+            : name;
+          var hasImage = u.avatar_url && !u.avatar_url.includes('cdn.discordapp.com/embed/avatars');
+          if (hasImage) {
             var aImg = document.createElement('img');
             aImg.className = 'hero__stats-avatar';
             aImg.src = u.avatar_url;
             aImg.alt = name;
             aImg.title = title;
             aImg.loading = 'lazy';
+            aImg.decoding = 'async';
             aImg.onerror = function() {
               var fallback = document.createElement('span');
               fallback.className = 'hero__stats-avatar hero__stats-avatar--fallback';
@@ -1309,12 +1449,18 @@
               if (this.parentNode) this.parentNode.replaceChild(fallback, this);
             };
             avatarsEl.appendChild(aImg);
+            if ((u.equipped_title || u.equipped_tier) && typeof window.applyAvatarDecoration === 'function') {
+              window.applyAvatarDecoration(aImg, u.equipped_title, u.equipped_tier, { userName: name });
+            }
           } else {
             var fallback = document.createElement('span');
             fallback.className = 'hero__stats-avatar hero__stats-avatar--fallback';
             fallback.title = title;
             fallback.textContent = (name.charAt(0) || '?').toUpperCase();
             avatarsEl.appendChild(fallback);
+            if ((u.equipped_title || u.equipped_tier) && typeof window.applyAvatarDecoration === 'function') {
+              window.applyAvatarDecoration(fallback, u.equipped_title, u.equipped_tier, { userName: name });
+            }
           }
         });
 
@@ -1445,24 +1591,63 @@
           : allRecent;
         var shown = source.slice(0, RECENT_MAX);
 
-        shown.forEach(function(s) {
+        shown.forEach(function(s, idx) {
+          var step = document.createElement('div');
+          step.className = 'recent-timeline__step';
+
+          // Track: node + beacon ping + vertical line
+          var track = document.createElement('div');
+          track.className = 'recent-timeline__track';
+
+          var node = document.createElement('div');
+          node.className = 'recent-timeline__node' + (idx === 0 ? ' recent-timeline__node--beacon' : '');
+          if (idx === 0) {
+            var ping = document.createElement('span');
+            ping.className = 'recent-timeline__ping';
+            ping.setAttribute('aria-hidden', 'true');
+            node.appendChild(ping);
+          }
+          track.appendChild(node);
+
+          if (idx < shown.length - 1) {
+            var line = document.createElement('div');
+            line.className = 'recent-timeline__line';
+            track.appendChild(line);
+          }
+          step.appendChild(track);
+
+          // Card: maintains .recent-update-item for compatibility with test assertions
           var item = document.createElement('a');
-          item.className = 'recent-update-item';
+          item.className = 'recent-update-item recent-timeline__card';
           item.href = '/explore?country=' + (s.region || 'south-africa') + '&region=' + s.id;
-          var icon = document.createElement('span');
-          // 两类提交各带自己的标记：● 具体小区域（现状），★ 整个国家范围的 meta。
-          // 光换字符不够 —— 10px 下 ★ 和 ● 几乎分不出来，所以国家范围那条换字号与颜色
-          // （见 .recent-update-item__icon--country）。点击链接不变：?region=<id>
-          // 已经能打开无几何条目，标签栏由 map.js 的 _openRegionById 负责。
-          var isCountryScope = s.scope === 'country';
-          icon.className = 'recent-update-item__icon' + (isCountryScope ? ' recent-update-item__icon--country' : '');
-          icon.textContent = isCountryScope ? '★' : '●';
-          var rName = document.createElement('span');
-          rName.className = 'recent-update-item__name';
-          rName.textContent = s.name;
+
+          // Head: Flag + Country name + Approved date
+          var head = document.createElement('div');
+          head.className = 'recent-timeline__card-head';
+
+          var countryWrap = document.createElement('span');
+          countryWrap.className = 'recent-timeline__country-wrap';
+
+          var countryInfo = map[s.region];
+          var countryName = countryInfo ? countryInfo.name : (s.region || '');
+          if (countryInfo && countryInfo.flag) {
+            var flagImg = document.createElement('img');
+            flagImg.className = 'recent-timeline__flag';
+            flagImg.src = 'https://flagcdn.com/w40/' + countryInfo.flag.toLowerCase() + '.png';
+            flagImg.alt = countryName;
+            flagImg.width = 16;
+            flagImg.height = 12;
+            flagImg.loading = 'lazy';
+            flagImg.decoding = 'async';
+            countryWrap.appendChild(flagImg);
+          }
+
           var rCountry = document.createElement('span');
           rCountry.className = 'recent-update-item__country';
-          rCountry.textContent = map[s.region] ? map[s.region].name : (s.region || '');
+          rCountry.textContent = countryName;
+          countryWrap.appendChild(rCountry);
+          head.appendChild(countryWrap);
+
           var rDate = document.createElement('span');
           rDate.className = 'recent-update-item__date';
           // 通过时间，与列表的排序键同一个值（服务端按 first_approved_at 排）。
@@ -1471,18 +1656,68 @@
           if (shownAt) {
             try { rDate.textContent = new Date(shownAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); } catch(e) {}
           }
-          item.appendChild(icon);
-          item.appendChild(rName);
-          item.appendChild(rCountry);
-          item.appendChild(rDate);
+          head.appendChild(rDate);
+          item.appendChild(head);
+
+          // Body: Scope icon + Region name + Tag chips
+          var body = document.createElement('div');
+          body.className = 'recent-timeline__card-body';
+
+          var icon = document.createElement('span');
+          var isCountryScope = s.scope === 'country';
+          icon.className = 'recent-update-item__icon' + (isCountryScope ? ' recent-update-item__icon--country' : '');
+          icon.textContent = isCountryScope ? '★' : '●';
+          body.appendChild(icon);
+
+          var rName = document.createElement('span');
+          rName.className = 'recent-update-item__name';
+          rName.textContent = s.name;
+          body.appendChild(rName);
+
+          var tagsList = [];
+          if (Array.isArray(s.tags)) {
+            tagsList = s.tags;
+          } else if (typeof s.tags === 'string') {
+            try { tagsList = JSON.parse(s.tags); } catch(e) {}
+          }
+          if (tagsList && tagsList.length) {
+            var tagsWrap = document.createElement('div');
+            tagsWrap.className = 'recent-timeline__tags';
+            tagsList.slice(0, 2).forEach(function(t) {
+              var tagSpan = document.createElement('span');
+              tagSpan.className = 'recent-timeline__tag';
+              tagSpan.textContent = t;
+              tagsWrap.appendChild(tagSpan);
+            });
+            body.appendChild(tagsWrap);
+          }
+          item.appendChild(body);
+
+          // Foot: Submitter credit ("by <user>") + Explore indicator
+          var foot = document.createElement('div');
+          foot.className = 'recent-timeline__card-foot';
+
           // "by 某人" 在 Mine 里指的就是用户自己，没有信息量。
+          // test-recent-filter.js 依靠 span 文本是否匹配 /^by / 判定。
           if (!mine && s.submitted_by) {
             var byUser = document.createElement('span');
-            byUser.className = 'recent-update-item__country';
+            byUser.className = 'recent-timeline__by';
             byUser.textContent = 'by ' + s.submitted_by;
-            item.appendChild(byUser);
+            foot.appendChild(byUser);
+          } else {
+            var spacer = document.createElement('span');
+            foot.appendChild(spacer);
           }
-          recentList.appendChild(item);
+
+          var arrow = document.createElement('span');
+          arrow.className = 'recent-timeline__arrow';
+          arrow.textContent = 'Explore →';
+          foot.appendChild(arrow);
+
+          item.appendChild(foot);
+
+          step.appendChild(item);
+          recentList.appendChild(step);
         });
 
         if (shown.length === 0) {
@@ -1677,6 +1912,7 @@
           // 国家名被旗子替掉了，alt 就成了读屏唯一的来源，不能留空
           flag.alt = uCountry.textContent;
           flag.loading = 'lazy';
+          flag.decoding = 'async';
           flag.onerror = function() { this.replaceWith(uCountry); };
           head.appendChild(flag);
         } else {
@@ -2091,7 +2327,11 @@ function disableWhile(btn, text, promise) {
 }
 
 function showToast(msg, isHtml) {
-  // Create toast element if it doesn't exist
+  if (!isHtml && window.GeoUI && typeof window.GeoUI.toast === 'function') {
+    window.GeoUI.toast(msg, { id: 'toast', duration: 4000 });
+    return;
+  }
+  // Fallback when isHtml=true or GeoUI unavailable
   var toast = document.getElementById('toast');
   if (!toast) {
     toast = document.createElement('div');

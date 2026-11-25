@@ -165,8 +165,13 @@ async function ensureSchema() {
     { sql: "ALTER TABLE submissions ADD COLUMN scope TEXT NOT NULL DEFAULT 'region'" },
     { sql: "CREATE TABLE IF NOT EXISTS country_proposals (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, proposed_name TEXT NOT NULL, proposal_type TEXT NOT NULL CHECK(proposal_type IN ('country','region')), reason TEXT DEFAULT '', meta_intent TEXT NOT NULL DEFAULT 'unknown', created_at TEXT NOT NULL, UNIQUE(user_id, proposed_name))" },
     { sql: "ALTER TABLE country_proposals ADD COLUMN meta_intent TEXT NOT NULL DEFAULT 'unknown'" },
-    { sql: "ALTER TABLE country_proposals ADD COLUMN status TEXT NOT NULL DEFAULT 'pending'" },
     { sql: "CREATE TABLE IF NOT EXISTS country_notes (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, country_id TEXT NOT NULL, note TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL, updated_at TEXT, UNIQUE(user_id, country_id))" },
+    { sql: "CREATE TABLE IF NOT EXISTS user_avatars (user_id TEXT PRIMARY KEY REFERENCES users(id), mime_type TEXT NOT NULL, data TEXT NOT NULL, updated_at TEXT NOT NULL)" },
+    { sql: "ALTER TABLE users ADD COLUMN discord_avatar_url TEXT" },
+    { sql: "ALTER TABLE users ADD COLUMN equipped_title TEXT" },
+    { sql: "ALTER TABLE users ADD COLUMN equipped_tier TEXT" },
+    { sql: "UPDATE users SET discord_avatar_url = avatar_url WHERE (discord_avatar_url IS NULL OR discord_avatar_url = '') AND avatar_url LIKE 'https://cdn.discordapp.com/avatars/%'" },
+    { sql: "UPDATE users SET equipped_tier = (CASE WHEN (SELECT COUNT(*) FROM submissions s WHERE s.user_id = users.id AND s.status = 'approved' AND s.is_deleted = 0 AND s.is_hidden = 0) >= 200 THEN 'tier:sovereign' WHEN (SELECT COUNT(*) FROM submissions s WHERE s.user_id = users.id AND s.status = 'approved' AND s.is_deleted = 0 AND s.is_hidden = 0) >= 100 THEN 'tier:legend' WHEN (SELECT COUNT(*) FROM submissions s WHERE s.user_id = users.id AND s.status = 'approved' AND s.is_deleted = 0 AND s.is_hidden = 0) >= 50 THEN 'tier:trailblazer' WHEN (SELECT COUNT(*) FROM submissions s WHERE s.user_id = users.id AND s.status = 'approved' AND s.is_deleted = 0 AND s.is_hidden = 0) >= 20 THEN 'tier:pioneer' WHEN (SELECT COUNT(*) FROM submissions s WHERE s.user_id = users.id AND s.status = 'approved' AND s.is_deleted = 0 AND s.is_hidden = 0) >= 10 THEN 'tier:navigator' WHEN (SELECT COUNT(*) FROM submissions s WHERE s.user_id = users.id AND s.status = 'approved' AND s.is_deleted = 0 AND s.is_hidden = 0) >= 5 THEN 'tier:explorer' WHEN (SELECT COUNT(*) FROM submissions s WHERE s.user_id = users.id AND s.status = 'approved' AND s.is_deleted = 0 AND s.is_hidden = 0) >= 1 THEN 'tier:scout' ELSE NULL END)" }
   ]); _schemaEnsured = true; } catch(e) { console.error('ensureSchema pipeline failed:', e.message); /* retry on next request */ }
 }
 
@@ -277,7 +282,10 @@ function extractPanoId(link) {
   }
   if (!m) m = link.match(/[?&](?:panoid|pano)=([^&]+)/);
   if (!m || !m[1]) return null;
-  try { return decodeURIComponent(m[1]); } catch (e) { return m[1]; }
+  var pano = null;
+  try { pano = decodeURIComponent(m[1]).trim(); } catch (e) { pano = m[1].trim(); }
+  if (pano && pano.length >= 20) return pano;
+  return null;
 }
 
 async function resolveStreetview(link) {
@@ -356,7 +364,7 @@ async function getSessionUser(request) {
   if (!sid) return null;
   try {
     var rows = await tursoFetch(
-      "SELECT u.id, u.discord_id, u.username, u.avatar_url, u.role, u.display_name FROM sessions s JOIN users u ON s.user_id = u.id WHERE s.id = ? AND s.expires_at > strftime('%Y-%m-%dT%H:%M:%S', 'now') AND (u.status IS NULL OR u.status != 'banned')",
+      "SELECT u.id, u.discord_id, u.username, u.avatar_url, u.role, u.display_name, u.discord_avatar_url, u.equipped_title, u.equipped_tier FROM sessions s JOIN users u ON s.user_id = u.id WHERE s.id = ? AND s.expires_at > strftime('%Y-%m-%dT%H:%M:%S', 'now') AND (u.status IS NULL OR u.status != 'banned')",
       [sid]
     );
     if (rows.rows.length === 0) return null;
@@ -368,6 +376,9 @@ async function getSessionUser(request) {
       avatar_url: r[3].value || null,
       role: r[4].value,
       display_name: (r[5] && r[5].value) || null,
+      discord_avatar_url: (r[6] && r[6].value) || null,
+      equipped_title: (r[7] && r[7].value) || null,
+      equipped_tier: (r[8] && r[8].value) || null,
     };
   } catch (e) {
     console.error('getSessionUser: session lookup failed:', e.message);

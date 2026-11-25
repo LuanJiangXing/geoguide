@@ -1,4 +1,9 @@
 [
+  { "date": "2026-11-19", "summary": "faster page loading, smooth panel animations, refined explore filters" },
+  { "date": "2026-11-18", "summary": "post-submission confirmation popup, unified alerts & notifications, dark mode polish" },
+  { "date": "2026-11-10", "summary": "contributor titles & avatar decorations, achievement celebrations, 25-star homepage constellation" },
+  { "date": "2026-11-07", "summary": "custom avatar upload with crop, country scope toggle on explore" },
+  { "date": "2026-11-04", "summary": "faster explore page, country picker for invalid links, homepage updates beacon" },
   { "date": "2026-10-28", "summary": "search and filter favorites, compact cards, homepage meta counter" },
   { "date": "2026-10-22", "summary": "clearer colors for overlapping regions, sharper borders, category-scoped tags" },
   { "date": "2026-10-19", "summary": "icon buttons across profile, lightweight modal buttons, copyable contributor notes" },

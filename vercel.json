@@ -84,6 +84,12 @@
       ]
     },
     {
+      "source": "/(explore|explore\\.html|index\\.html|review\\.html|submit\\.html|profile\\.html|)",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-cache, must-revalidate" }
+      ]
+    },
+    {
       "source": "/api/(.*)",
       "headers": [
         { "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" }

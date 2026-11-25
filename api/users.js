@@ -30,7 +30,7 @@ module.exports = async function handler(req, res) {
       }
 
       var result = await tursoFetch(
-        "SELECT id, discord_id, COALESCE(NULLIF(display_name,''), username) as username, avatar_url, role, status, created_at FROM users ORDER BY created_at DESC",
+        "SELECT id, discord_id, COALESCE(NULLIF(display_name,''), username) as username, avatar_url, role, status, created_at, equipped_title, equipped_tier FROM users ORDER BY created_at DESC",
         []
       );
 
@@ -43,6 +43,8 @@ module.exports = async function handler(req, res) {
           role: row[4].value,
           status: (row[5] && row[5].value) || 'active',
           created_at: row[6].value,
+          equipped_title: (row[7] && row[7].value) || null,
+          equipped_tier: (row[8] && row[8].value) || null,
         };
       });
 

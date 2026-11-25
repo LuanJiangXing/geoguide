@@ -3,12 +3,14 @@ if (window._authReady) {
   window._authReady.then(function(u) { window.__currentUser = u; });
 }
 
-// Prefetch cache — reactions data loaded on hover, consumed instantly on click
+// Persistent reactions cache (shared between modal hover prefetch, openModal, and compare.js)
 var _reactionsCache = {};
 var _reactionsPending = {};
+var _modalOpenGen = 0;
 
 // --- Translation cache ---
 var _translateCache = {}; // key: "regionId:field:target" → translated string
+var _translatePending = {}; // key: "regionId:field:target" → Promise
 
 /**
  * Detect whether text is already predominantly in the target language.
@@ -35,8 +37,17 @@ function _isAlreadyTargetLang(text, target) {
   return false;
 }
 
-/** Simple toast — appends a temporary message bar at page top */
+/** Simple toast — unified via GeoUI.toast */
 function _showTranslateToast(msg, clickable) {
+  if (window.GeoUI && typeof window.GeoUI.toast === 'function') {
+    window.GeoUI.toast(msg, {
+      id: 'translate-toast',
+      position: 'top',
+      duration: 4000,
+      onClick: clickable ? function() { window.location.href = '/api/auth?action=login'; } : null
+    });
+    return;
+  }
   var existing = document.querySelector('.translate-toast');
   if (existing) existing.remove();
   var toast = document.createElement('div');
@@ -50,9 +61,7 @@ function _showTranslateToast(msg, clickable) {
     toast.addEventListener('click', function() { window.location.href = '/api/auth?action=login'; });
   }
   document.body.appendChild(toast);
-  // Fade in
   requestAnimationFrame(function() { toast.classList.add('is-visible'); });
-  // Auto-dismiss
   setTimeout(function() {
     toast.classList.remove('is-visible');
     setTimeout(function() { if (toast.parentNode) toast.remove(); }, 300);
@@ -166,49 +175,56 @@ function _setToggleState(track, newState) {
   var targetLang = newState === -1 ? 'zh' : 'en';
   var cacheKey = track._regionId + ':' + track._field + ':' + targetLang;
 
-  // Check cache
-  if (_translateCache[cacheKey]) {
+  var gen = _modalOpenGen;
+
+  function applyToggleSuccess(translatedText) {
+    if (gen !== _modalOpenGen || !document.body.contains(track)) return;
     track._state = newState;
     track.classList.remove('lang-toggle__track--zh', 'lang-toggle__track--en');
     track.classList.add(newState === -1 ? 'lang-toggle__track--zh' : 'lang-toggle__track--en');
     track.setAttribute('aria-valuenow', String(newState));
-    track._onReplace(_translateCache[cacheKey]);
+    track._onReplace(translatedText);
+  }
+
+  // Check cache
+  if (_translateCache[cacheKey]) {
+    applyToggleSuccess(_translateCache[cacheKey]);
     return;
   }
 
   // Already in target language — use original, skip API
   if (_isAlreadyTargetLang(track._originalText, targetLang)) {
     _translateCache[cacheKey] = track._originalText;
-    track._state = newState;
-    track.classList.remove('lang-toggle__track--zh', 'lang-toggle__track--en');
-    track.classList.add(newState === -1 ? 'lang-toggle__track--zh' : 'lang-toggle__track--en');
-    track.setAttribute('aria-valuenow', String(newState));
-    track._onReplace(track._originalText);
+    applyToggleSuccess(track._originalText);
     return;
   }
 
-  // Start loading + call API
+  // Start loading + call API (deduplicate in-flight requests per cacheKey)
   track._loading = true;
   track.classList.add('lang-toggle__track--loading');
 
-  fetch('/api/translate', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-csrf-token': window._csrfToken || '' },
-    body: JSON.stringify({ text: track._originalText, target: targetLang })
-  })
-    .then(function(r) { return r.json().then(function(d) { return { status: r.status, data: d }; }); })
+  var reqPromise = _translatePending[cacheKey];
+  if (!reqPromise) {
+    reqPromise = fetch('/api/translate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-csrf-token': window._csrfToken || '' },
+      body: JSON.stringify({ text: track._originalText, target: targetLang })
+    })
+      .then(function(r) { return r.json().then(function(d) { return { status: r.status, data: d }; }); })
+      .finally(function() { delete _translatePending[cacheKey]; });
+    _translatePending[cacheKey] = reqPromise;
+  }
+
+  reqPromise
     .then(function(res) {
+      if (gen !== _modalOpenGen || !document.body.contains(track)) return;
       track._loading = false;
       track.classList.remove('lang-toggle__track--loading');
 
       var data = res.data;
       if (data && data.translated) {
         _translateCache[cacheKey] = data.translated;
-        track._state = newState;
-        track.classList.remove('lang-toggle__track--zh', 'lang-toggle__track--en');
-        track.classList.add(newState === -1 ? 'lang-toggle__track--zh' : 'lang-toggle__track--en');
-        track.setAttribute('aria-valuenow', String(newState));
-        track._onReplace(data.translated);
+        applyToggleSuccess(data.translated);
       } else {
         // API error — snap back to original
         track._state = 0;
@@ -223,6 +239,7 @@ function _setToggleState(track, newState) {
       }
     })
     .catch(function() {
+      if (gen !== _modalOpenGen || !document.body.contains(track)) return;
       track._loading = false;
       track.classList.remove('lang-toggle__track--loading');
       // Snap back
@@ -247,6 +264,15 @@ function setFavButton(on) {
 }
 
 function showLoginToast(text) {
+  if (window.GeoUI && typeof window.GeoUI.toast === 'function') {
+    window.GeoUI.toast(text, {
+      id: 'login-toast',
+      type: 'success',
+      duration: 4000,
+      onClick: function() { window.location.href = '/api/auth?action=login'; }
+    });
+    return;
+  }
   var t = document.createElement('div');
   t.style.cssText = 'position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#2d5a3d;color:#fff;padding:10px 20px;border-radius:8px;font-size:14px;z-index:10001;cursor:pointer;text-decoration:underline;white-space:nowrap;';
   t.textContent = text;
@@ -285,6 +311,9 @@ function handleFavoriteClick(e) {
       return r.json();
     })
     .then(function(data) {
+      if (_reactionsCache[regionId] && data && data.favorited != null) {
+        _reactionsCache[regionId].favorited = !!data.favorited;
+      }
       // If the modal already switched to another region, don't flip that star
       if (_favBtn && _favBtn._regionId !== regionId) return;
       if (!data || data.favorited == null) { setFavButton(wasOn); return; }
@@ -298,16 +327,34 @@ function handleFavoriteClick(e) {
     .then(function() { _favBusy = false; });
 }
 
-window._prefetchReactions = function(regionId) {
-  if (_reactionsCache[regionId] || _reactionsPending[regionId]) return;
-  _reactionsPending[regionId] = true;
-  fetch('/api/reactions?region_id=' + encodeURIComponent(regionId))
-    .then(function(r) { return r.json(); })
+window._getReactions = function(regionId) {
+  if (_reactionsCache[regionId]) {
+    return Promise.resolve(_reactionsCache[regionId]);
+  }
+  if (_reactionsPending[regionId]) {
+    return _reactionsPending[regionId];
+  }
+  var p = fetch('/api/reactions?region_id=' + encodeURIComponent(regionId))
+    .then(function(r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    })
     .then(function(data) {
       _reactionsCache[regionId] = data;
       delete _reactionsPending[regionId];
+      return data;
     })
-    .catch(function() { delete _reactionsPending[regionId]; });
+    .catch(function(err) {
+      delete _reactionsPending[regionId];
+      throw err;
+    });
+  _reactionsPending[regionId] = p;
+  return p;
+};
+
+window._prefetchReactions = function(regionId) {
+  if (_reactionsCache[regionId] || _reactionsPending[regionId]) return;
+  window._getReactions(regionId).catch(function() {});
 };
 
 var _reactionDebounce = {};
@@ -506,6 +553,13 @@ function submitReaction(regionId, type, rowEl, isCancel) {
     })
     .then(function(data) {
       if (!data) return;
+      // Keep persistent reactions cache in sync with server truth
+      if (_reactionsCache[regionId]) {
+        _reactionsCache[regionId].user_reactions = data.user_reactions || [];
+        GEOGUIDE_REACTIONS.forEach(function(rt) {
+          _reactionsCache[regionId][rt.key] = data[rt.key] || 0;
+        });
+      }
       if (rowEl.dataset.regionId !== regionId) return;
       // Reconcile with server truth. user_reactions 是数组，六项一视同仁 —— 没有 error 特判。
       var mine = data.user_reactions || [];
@@ -525,6 +579,9 @@ function submitReaction(regionId, type, rowEl, isCancel) {
     });
 }
 
+// In-memory cache for Street View panorama health status (panoId -> 'OK' | 'ZERO_RESULTS')
+var _panoHealthCache = new Map();
+
 /**
  * Render the Street View carousel for a multi-streetview submission.
  * Stores carousel state on the modal DOM element.
@@ -538,6 +595,10 @@ function renderCarousel(region) {
   var counter = document.getElementById('sv-counter');
   var dots = document.getElementById('sv-dots');
   var hint = document.querySelector('#modal-streetview .modal__streetview-hint');
+
+  // Safety defense: eliminate legacy fallback button if present in stale DOM
+  var legacyBtn = document.getElementById('sv-fallback-btn');
+  if (legacyBtn) legacyBtn.remove();
 
   var streetviews = Array.isArray(region.streetview) ? region.streetview.slice(0, 5)
     : (region.streetview && typeof region.streetview.lat === 'number' ? [region.streetview] : []);
@@ -585,7 +646,7 @@ function renderCarousel(region) {
 
   function showStreetview(index) {
     modal._svIndex = index;
-    var sv = streetviews[index];
+    var rawSv = streetviews[index];
     var link = links[index] || '';
 
     // Update dots
@@ -598,6 +659,14 @@ function renderCarousel(region) {
     // Update arrow disabled state
     arrowLeft.classList.toggle('sv-carousel__arrow--disabled', index === 0);
     arrowRight.classList.toggle('sv-carousel__arrow--disabled', index >= streetviews.length - 1);
+
+    var hasPano = !!(rawSv && rawSv.pano);
+    var hasCoords = !!(rawSv && typeof rawSv.lat === 'number' && (rawSv.lat !== 0 || rawSv.lng !== 0));
+
+    // If this pano was already verified as non-OK (ZERO_RESULTS, INVALID_REQUEST, NOT_FOUND),
+    // silently drop pano and use coordinates
+    var isKnownBroken = hasPano && hasCoords && _panoHealthCache.has(rawSv.pano) && (_panoHealthCache.get(rawSv.pano) !== 'OK');
+    var sv = isKnownBroken ? Object.assign({}, rawSv, { pano: null }) : rawSv;
 
     var valid = sv && (sv.pano || (typeof sv.lat === 'number' && (sv.lat !== 0 || sv.lng !== 0)));
     if (valid) {
@@ -614,11 +683,39 @@ function renderCarousel(region) {
       pano.hidden = true;
       var showToken = ++_svShowToken;
 
+      var apiKey = window.__GEOCONFIG__ && window.__GEOCONFIG__.GOOGLE_MAPS_API_KEY;
+
+      // Silent background health check for pano if not yet verified
+      if (hasPano && hasCoords && apiKey && !_panoHealthCache.has(rawSv.pano)) {
+        var checkPano = rawSv.pano;
+        var metaUrl = 'https://maps.googleapis.com/maps/api/streetview/metadata?pano='
+          + encodeURIComponent(checkPano) + '&key=' + encodeURIComponent(apiKey);
+        fetch(metaUrl)
+          .then(function(r) { return r.json(); })
+          .then(function(meta) {
+            if (!meta || !meta.status) return;
+            _panoHealthCache.set(checkPano, meta.status);
+            if (meta.status !== 'OK') {
+              // Pano is broken (ZERO_RESULTS, INVALID_REQUEST, NOT_FOUND)!
+              // If user is still viewing this entry, silently reload with coordinates
+              if (modal._renderGen !== renderGen || modal._svIndex !== index || showToken !== _svShowToken) return;
+              var fallbackSv = Object.assign({}, rawSv, { pano: null });
+              var fallbackUrl = buildStreetViewUrl(fallbackSv, apiKey);
+              if (fallbackUrl) {
+                var frame = pano.querySelector('.modal__sv-iframe');
+                if (frame && frame.src !== fallbackUrl) {
+                  frame.src = fallbackUrl;
+                }
+              }
+            }
+          })
+          .catch(function() { /* network error or adblocker: ignore */ });
+      }
+
       _streetviewDebounce = setTimeout(function() {
         _streetviewDebounce = null;
         if (modal._renderGen !== renderGen) return;
 
-        var apiKey = window.__GEOCONFIG__ && window.__GEOCONFIG__.GOOGLE_MAPS_API_KEY;
         if (!apiKey) {
           if (hint) {
             hint.textContent = 'Google Maps API Key not configured (Street View disabled)';
@@ -626,7 +723,13 @@ function renderCarousel(region) {
           }
           return;
         }
-        var url = buildStreetViewUrl(sv, apiKey);
+
+        // If the metadata pre-check resolved as non-OK (ZERO_RESULTS, INVALID_REQUEST, etc.) during debounce,
+        // use coordinates directly so the iframe never even loads the broken pano!
+        var isDead = hasPano && hasCoords && _panoHealthCache.has(rawSv.pano) && (_panoHealthCache.get(rawSv.pano) !== 'OK');
+        var effectiveSv = isDead ? Object.assign({}, rawSv, { pano: null }) : sv;
+
+        var url = buildStreetViewUrl(effectiveSv, apiKey);
         if (!url) return;
 
         var frame = document.createElement('iframe');
@@ -751,6 +854,13 @@ function openModal(region) {
   // 任何弹窗打开都先隐藏重叠标签栏；仅重叠点击路径会随后重新 showOverlapTabs
   if (window.hideOverlapTabs) window.hideOverlapTabs();
 
+  // Guest daily exploration quota check (blocks after 20 location views/day)
+  if (typeof window.checkGuestExploreLimit === 'function' && !window.checkGuestExploreLimit(region)) {
+    return;
+  }
+
+  var openGen = ++_modalOpenGen;
+
   const modal = document.getElementById('modal');
   const backdrop = document.getElementById('backdrop');
   const title = document.getElementById('modal-title');
@@ -852,17 +962,7 @@ function openModal(region) {
       shareBtn.addEventListener('click', function(e) {
         e.stopPropagation();
         if (shareBtn._region) {
-          copyToClipboard(buildExploreShareUrl(shareBtn._region), function() {
-            shareBtn.innerHTML = '<span style="font-size:14px;font-weight:bold;color:var(--status-approved,#2e7d32);">✓</span>';
-            shareBtn.title = 'Link copied!';
-            setTimeout(function() {
-              shareBtn.innerHTML = geoguideIconSvg('share');
-              shareBtn.title = 'Copy share link';
-            }, 1000);
-          }, function() {
-            shareBtn.title = 'Failed to copy';
-            setTimeout(function() { shareBtn.title = 'Copy share link'; }, 1000);
-          });
+          copyWithFeedback(shareBtn, buildExploreShareUrl(shareBtn._region), 'Copy share link');
         }
       });
     }
@@ -878,11 +978,14 @@ function openModal(region) {
     // 免得点下去毫无反应，那比没有按钮更让人困惑。判断放在这里而不是上面一次性设置，
     // 因为 showActions 才是这条路径上最后写 display 的地方，别处设了也会被它覆盖。
     function showActions(showEdit) {
+      if (openGen !== _modalOpenGen) return;
       compareBtn.style.display = (region.scope === 'country') ? 'none' : '';
       if (showEdit) editBtn.style.display = '';
     }
 
-    if (window.__currentUser) {
+    if (window.__currentUser && region.user_id) {
+      showActions(region.user_id === window.__currentUser.id);
+    } else if (window.__currentUser) {
       fetch('/api/user-submissions?action=check-owner&id=' + encodeURIComponent(region.id))
         .then(function(r) { return r.json(); })
         .then(function(data) {
@@ -907,10 +1010,20 @@ function openModal(region) {
     });
   }
 
+  function renderMarkdownSafe(text) {
+    if (!text) return '';
+    var html = (typeof marked !== 'undefined' && typeof marked.parse === 'function')
+      ? marked.parse(text)
+      : escapeHtml(text);
+    return (typeof DOMPurify !== 'undefined' && typeof DOMPurify.sanitize === 'function')
+      ? DOMPurify.sanitize(html)
+      : html;
+  }
+
   // Markdown 教学文本
   desc.innerHTML = '';
   if (region.description) {
-    desc.innerHTML = DOMPurify.sanitize(marked.parse(region.description));
+    desc.innerHTML = renderMarkdownSafe(region.description);
   }
 
   var descContainer = document.getElementById('modal-desc');
@@ -929,14 +1042,14 @@ function openModal(region) {
     detailSummary.style.cssText = 'cursor:pointer;font-weight:600;';
     detailBody = document.createElement('div');
     detailBody.style.marginTop = '6px';
-    detailBody.innerHTML = DOMPurify.sanitize(marked.parse(region.detailed_description));
+    detailBody.innerHTML = renderMarkdownSafe(region.detailed_description);
     detail.appendChild(detailSummary);
     detail.appendChild(detailBody);
     descContainer.insertAdjacentElement('afterend', detail);
 
     // Translation toggle — detailed description（放在展开区内，展开后才可见）
     _buildTranslateToggle(region.id, 'detail', region.detailed_description, function(translated) {
-      detailBody.innerHTML = DOMPurify.sanitize(marked.parse(translated));
+      detailBody.innerHTML = renderMarkdownSafe(translated);
     }, detail, detailBody);
   }
 
@@ -947,7 +1060,7 @@ function openModal(region) {
   toggleRow.className = 'modal__toggle-row';
   if (region.description) {
     _buildTranslateToggle(region.id, 'desc', region.description, function(translated) {
-      descContainer.innerHTML = DOMPurify.sanitize(marked.parse(translated));
+      descContainer.innerHTML = renderMarkdownSafe(translated);
     }, toggleRow, null);
   }
   if (toggleRow.childNodes.length > 0) {
@@ -1035,18 +1148,18 @@ function openModal(region) {
     }
   }
 
-  // Use cached data if available (prefetched on hover), otherwise fetch
+  // Use persistent shared reactions cache (prefetched on hover or loaded previously)
   if (_reactionsCache[region.id]) {
     renderReactionButtons(_reactionsCache[region.id]);
-    delete _reactionsCache[region.id]; // single-use cache — discard after rendering
   } else {
     reactionsRow.innerHTML = '<span style="font-size:12px;color:var(--ink-subtle);">Loading reactions...</span>';
-    fetch('/api/reactions?region_id=' + encodeURIComponent(region.id))
-      .then(function(r) { return r.json(); })
+    window._getReactions(region.id)
       .then(function(data) {
+        if (openGen !== _modalOpenGen) return;
         renderReactionButtons(data);
       })
       .catch(function() {
+        if (openGen !== _modalOpenGen) return;
         reactionsRow.innerHTML = ''; // silent fail, hide row
       });
   }

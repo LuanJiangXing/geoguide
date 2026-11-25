@@ -42,14 +42,18 @@ Traditional GeoGuessr study materials rely on static, 100-page Google Docs and l
   - Works **100% out of the box** on OpenStreetMap (CartoDB tiles) without any API key required.
   - If no Google Maps API key is configured, map browsing remains completely functional, with clear prompts to add an optional key for street view.
 - **Community Contribution & Review System**
-  - In-browser polygon/line editing and **KML / GeoJSON import**.
+  - In-browser polygon/line editing, country-wide guide support, and **KML / GeoJSON import**.
   - Review queue for community moderation (Approved, Changes Requested, Rejected).
-  - Community reaction system (GOAT, Love, Helpful) and dynamic **Contributor Constellation** leaderboard.
-- **Study Toolkit & Deep Linking**
+  - Community reaction system (GOAT, Heart, Useful, etc.) and 25-star **Contributor Constellation** showcase.
+- **Contributor Progression & Personalization**
+  - **7-Tier Contributor Journey**: Unlock milestone tiers, custom titles, and dual-slot avatar decorations with celebration modals.
+  - **Custom Avatars**: In-browser image upload with client-side canvas cropping and one-click reset to Discord avatar.
+- **Study Toolkit & Smooth Experience**
+  - **Country Scope & Filter Panels**: Toggle between current-country focus and global roaming, with slide-out tag and contributor filters.
   - **Favorites Toolbar**: Sort by newest/oldest, filter by country with badge counts, and search by keyword.
   - **Compare Mode**: Side-by-side comparison of two easily confused road segments or regions.
   - **Instant Share Links**: Direct URLs (`/explore?country=...&region=...`) for instant post-game team debriefs.
-  - **Theme System**: Full WCAG-compliant Dark and Light mode switcher.
+  - **Theme & Native UI**: WCAG-compliant Dark/Light mode switcher, native `<dialog>` prompts/notifications, and smooth panel transitions.
 
 ---
 

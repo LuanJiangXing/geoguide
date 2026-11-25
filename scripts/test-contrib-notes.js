@@ -108,9 +108,9 @@ function check(title, condition, extra) {
   });
   check('1. Contributors panel opens', isPanelOpen === true);
 
-  // Click row to expand note
-  const rowWithNote = page.locator('.contrib-panel__row--has-note');
-  await rowWithNote.click();
+  // Click note toggle button to expand note
+  const noteToggle = page.locator('.contrib-panel__note-toggle').first();
+  await noteToggle.click();
   await page.waitForSelector('.contrib-panel__note:not([hidden])');
 
   const isNoteExpanded = await page.evaluate(() => {

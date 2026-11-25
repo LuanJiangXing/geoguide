@@ -6,7 +6,7 @@
   <title>Profile — GeoGuide</title>
   <link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PGNpcmNsZSBjeD0iMzIiIGN5PSIzMiIgcj0iMjgiIGZpbGw9IiM0QTdDNTkiIHN0cm9rZT0iIzNCNjA0NyIgc3Ryb2tlLXdpZHRoPSIyLjUiLz48ZWxsaXBzZSBjeD0iMzIiIGN5PSIzMiIgcng9IjEyIiByeT0iMjgiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzhEQkY5QSIgc3Ryb2tlLXdpZHRoPSIxLjgiIG9wYWNpdHk9IjAuNyIvPjxsaW5lIHgxPSI0IiB5MT0iMzIiIHgyPSI2MCIgeTI9IjMyIiBzdHJva2U9IiM4REJGOUEiIHN0cm9rZS13aWR0aD0iMS44IiBvcGFjaXR5PSIwLjciLz48cGF0aCBkPSJNMzIgMTZjLTYgMC0xMSA0LjUtMTEgMTAgMCA3LjUgMTEgMjIgMTEgMjJzMTEtMTQuNSAxMS0yMmMwLTUuNS01LTEwLTExLTEweiIgZmlsbD0iI0Y0RDM1RSIgc3Ryb2tlPSIjQzRBNTJBIiBzdHJva2Utd2lkdGg9IjEuOCIvPjxjaXJjbGUgY3g9IjMyIiBjeT0iMjYiIHI9IjQiIGZpbGw9IiNDNEE1MkEiLz48L3N2Zz4=">
   <script src="js/theme.js?v=3"></script>
-  <link rel="stylesheet" href="css/style.css?v=171" />
+  <link rel="stylesheet" href="css/style.css?v=195" />
   <!-- Preload profile + favorites in parallel so neither waits on the other -->
   <script>
     window.__profileData = fetch('/api/profile').then(function(r) {
@@ -29,11 +29,32 @@
   <main class="profile-page" id="profile-content" style="display:none;">
     <!-- Card 1: User header — avatar left, identity + submissions + rank compact right (GitHub-style) -->
     <div class="profile-card profile-card--hero">
-      <img class="profile-card__avatar" id="profile-avatar" src="" alt="" width="150" height="150" />
+      <div class="profile-avatar-container">
+        <div class="profile-avatar-box" id="avatar-box">
+          <div class="profile-avatar-wrap" id="avatar-wrap">
+            <img class="profile-card__avatar" id="profile-avatar" src="" alt="" width="150" height="150" />
+            <span class="profile-card__avatar-fallback" id="profile-avatar-fallback" style="display:none;"></span>
+            <button type="button" class="profile-avatar-overlay" id="change-avatar-btn" title="Upload new avatar" aria-label="Upload new avatar">
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+                <circle cx="12" cy="13" r="4"/>
+              </svg>
+              <span>Change</span>
+            </button>
+            <input type="file" id="avatar-file-input" accept="image/png,image/jpeg,image/webp,image/gif" style="display:none;" />
+          </div>
+        </div>
+        <button type="button" class="profile-avatar-reset" id="reset-avatar-btn" style="display:none;" title="Reset to Discord avatar">Reset to Discord</button>
+        <div class="form-feedback" id="avatar-feedback" style="display:none;" aria-live="polite"></div>
+      </div>
       <div class="profile-card__main">
         <div class="profile-card__head">
           <div>
-            <div class="profile-card__username" id="profile-display-name"></div>
+            <div class="profile-card__name-wrapper">
+              <span class="profile-card__username" id="profile-display-name" title="Click to edit display name" tabindex="0" role="button"></span>
+              <input type="text" id="display-name-input" class="profile-card__name-input" maxlength="20" placeholder="Display name" style="display:none;" aria-label="Edit display name" />
+              <span id="profile-trusted-badge" class="status-badge status-badge--trusted" style="display:none;margin-left:4px;vertical-align:middle;">Trusted</span>
+            </div>
             <div class="profile-card__discord-label" id="profile-discord-sub"></div>
           </div>
           <div class="profile-card__actions">
@@ -41,16 +62,6 @@
             <button type="button" id="reset-name-btn" class="ghost-icon-btn" style="display:none;" title="Reset to default display name" aria-label="Reset to default display name"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5.6 8.4A8 8 0 1 1 4 13.6"/><path d="M4.8 3.6v5.2h5.2"/></svg></button>
             <button type="button" id="profile-logout-btn" class="ghost-icon-btn ghost-icon-btn--danger" title="Log Out" aria-label="Log Out"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg></button>
           </div>
-        </div>
-
-        <!-- Inline edit form (hidden until Edit clicked) -->
-        <div class="form-group" id="name-edit-group" style="margin-top:12px;width:100%;display:none;">
-          <div style="display:flex;gap:8px;">
-            <input type="text" id="display-name-input" placeholder="Custom display name" maxlength="20" style="flex:1;" />
-            <button type="button" id="display-name-save" class="modal-btn modal-btn--primary">Save</button>
-            <button type="button" id="display-name-cancel" class="modal-btn modal-btn--ghost">Cancel</button>
-          </div>
-          <div class="form-feedback" id="name-feedback"></div>
         </div>
 
         <h3 class="profile-card__title" style="margin-bottom:8px;">Submissions</h3>
@@ -85,8 +96,32 @@
             <h3 class="profile-card__title" style="margin-bottom:4px;">Contribution Rank</h3>
             <div class="profile-rank" id="profile-rank">Loading...</div>
           </div>
-          <a href="/my-submissions" style="font-size:13px;font-weight:600;color:var(--soil-dark);white-space:nowrap;">View My Submissions →</a>
+          <a href="/my-submissions" class="profile-submissions-link">View My Submissions →</a>
         </div>
+      </div>
+    </div>
+
+    <!-- Card 2: Titles & Avatar Decorations -->
+    <div class="profile-card" id="titles-card">
+      <div style="margin-bottom:14px;">
+        <h3 class="profile-card__title" style="margin-bottom:2px;">Titles & Avatar Decorations</h3>
+        <p id="titles-desc" style="color:var(--ink-faded);font-size:13px;margin:0;">
+          Unlock and equip badges and titles to your avatar across GeoGuide.
+        </p>
+      </div>
+
+      <div id="titles-loading" style="padding:16px 0;color:var(--ink-faded);font-size:13px;">Loading achievements & titles…</div>
+
+      <!-- Section 1: Contributor Journey -->
+      <div id="journey-section" style="display:none;"></div>
+
+      <!-- Section 2: Special Honors & Country GOATs -->
+      <div id="honors-section" style="display:none;">
+        <div style="margin-bottom:12px;">
+          <h4 style="margin:0 0 2px 0;font-size:15px;font-family:var(--font-display);color:var(--ink-charcoal);">Special Honors & Country GOATs</h4>
+          <p style="margin:0;font-size:12px;color:var(--ink-faded);">Honorary titles awarded for cross-country exploration and top contributions.</p>
+        </div>
+        <div id="titles-list" class="titles-grid"></div>
       </div>
     </div>
 
@@ -153,22 +188,28 @@
     <a href="/api/auth?action=login" class="form-submit" style="text-decoration:none;display:inline-block;">Login with Discord</a>
   </div>
 
-  <script src="js/auth.js?v=12"></script>
-  <script src="js/utils.js?v=28"></script>
+  <script src="js/decorations.js?v=2"></script>
+  <script src="js/auth.js?v=13"></script>
+  <script src="js/utils.js?v=31"></script>
   <script src="js/search-chip.js?v=2"></script>
   <script>
     // Build display name view: custom name → shown prominently with "a.k.a discord";
     // no custom name → Discord name as primary, no edit button.
     var currentDiscordName = '';
+    var currentDisplayName = '';
     var currentRole = '';
+    var isEditingName = false;
+    var isSavingName = false;
+
     function renderDisplayName(displayName, discordName) {
       currentDiscordName = discordName;
+      currentDisplayName = displayName || '';
       var nameEl = document.getElementById('profile-display-name');
       var subEl = document.getElementById('profile-discord-sub');
       var editBtn = document.getElementById('edit-name-btn');
       var resetBtn = document.getElementById('reset-name-btn');
-      var editGroup = document.getElementById('name-edit-group');
       var input = document.getElementById('display-name-input');
+      var trustedBadge = document.getElementById('profile-trusted-badge');
 
       if (displayName) {
         nameEl.textContent = displayName;
@@ -176,7 +217,6 @@
         subEl.textContent = 'a.k.a ' + discordName.toLowerCase();
         subEl.style.display = '';
         input.value = displayName;
-        editGroup.style.display = 'none';
         editBtn.style.display = '';
         resetBtn.style.display = '';
       } else {
@@ -185,9 +225,14 @@
         subEl.textContent = '';
         subEl.style.display = 'none';
         input.value = '';
-        editGroup.style.display = 'none';
         editBtn.style.display = '';
         resetBtn.style.display = 'none';
+      }
+
+      if (currentRole === 'trusted' && trustedBadge) {
+        trustedBadge.style.display = 'inline-block';
+      } else if (trustedBadge) {
+        trustedBadge.style.display = 'none';
       }
     }
 
@@ -198,19 +243,18 @@
           document.getElementById('login-gate').style.display = 'block';
           return;
         }
-        document.getElementById('profile-loading').style.display = 'none';
-        document.getElementById('profile-content').style.display = '';   // let the stylesheet drive the single-column layout
 
         var u = data.user;
+        _profileUserId = u.id || null;
         currentRole = u.role || '';
-        document.getElementById('profile-avatar').src = u.avatar_url || 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22%3E%3Ccircle cx=%2212%22 cy=%2212%22 r=%2210%22 fill=%22%23ccc%22/%3E%3C/svg%3E';
         renderDisplayName(u.display_name || '', u.username);
-        if (u.role === 'trusted') {
-          var trustedBadge = document.createElement('span');
-          trustedBadge.className = 'status-badge status-badge--trusted';
-          trustedBadge.textContent = 'Trusted';
-          trustedBadge.style.cssText = 'margin-left:6px;vertical-align:middle;';
-          document.getElementById('profile-display-name').appendChild(trustedBadge);
+        renderProfileAvatar(u.avatar_url, u.display_name, u.username);
+        updateResetAvatarBtn(u.avatar_url);
+        renderProfileDecoration(u.equipped_title, u.equipped_tier);
+        if (data.titles) {
+          initUserTitles(data.titles, u.equipped_title || data.equipped_title, data.tiers, u.equipped_tier || data.equipped_tier, data.user_total_approved || (data.stats && data.stats.approved) || 0);
+        } else {
+          loadUserTitles();
         }
 
         var s = data.stats;
@@ -222,12 +266,30 @@
         document.getElementById('stat-trash').textContent = s.trash || 0;
 
         var r = data.rank;
-        if (r.position) {
+        if (r && r.position) {
           document.getElementById('profile-rank').textContent = '#' + r.position + ' of ' + r.total_contributors + ' contributors';
         } else {
           document.getElementById('profile-rank').textContent = 'Not yet ranked (need ≥3 approved submissions)';
         }
         renderCountryNotes(data.notes || []);
+
+        // Atomic reveal: unveil the entire page at once now that Avatar, Decorations, Stats, Rank, and Notes are rendered
+        document.getElementById('profile-loading').style.display = 'none';
+        document.getElementById('profile-content').style.display = '';
+
+        // Scroll to hash target (e.g. /profile#notes-card) now that #profile-content is visible
+        if (window.location.hash) {
+          var targetId = window.location.hash.slice(1);
+          var targetEl = targetId ? document.getElementById(targetId) : null;
+          if (targetEl) {
+            requestAnimationFrame(function() {
+              targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              targetEl.classList.add('is-jump-highlight');
+              setTimeout(function() { targetEl.classList.remove('is-jump-highlight'); }, 1800);
+            });
+          }
+        }
+
         loadFavorites();
       })
       .catch(function(e) {
@@ -236,18 +298,116 @@
         console.error('profile load error:', e);
       });
 
-    // Edit button — show inline form
+    // In-place display name editing
+    function startEditingName() {
+      if (isEditingName || isSavingName) return;
+      isEditingName = true;
+      var nameEl = document.getElementById('profile-display-name');
+      var input = document.getElementById('display-name-input');
+      var editBtn = document.getElementById('edit-name-btn');
+
+      input.value = currentDisplayName || currentDiscordName;
+      nameEl.style.display = 'none';
+      input.style.display = 'inline-block';
+      input.focus();
+      input.select();
+
+      editBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+      editBtn.title = 'Save display name';
+      editBtn.setAttribute('aria-label', 'Save display name');
+    }
+
+    function cancelEditingName() {
+      if (!isEditingName || isSavingName) return;
+      isEditingName = false;
+      var nameEl = document.getElementById('profile-display-name');
+      var input = document.getElementById('display-name-input');
+      var editBtn = document.getElementById('edit-name-btn');
+
+      input.style.display = 'none';
+      nameEl.style.display = '';
+      editBtn.innerHTML = geoguideIconSvg('edit');
+      editBtn.title = 'Edit display name';
+      editBtn.setAttribute('aria-label', 'Edit display name');
+    }
+
+    function saveDisplayName(val) {
+      if (isSavingName) return;
+      var nameEl = document.getElementById('profile-display-name');
+      var input = document.getElementById('display-name-input');
+      var editBtn = document.getElementById('edit-name-btn');
+      var trimmed = (val !== undefined ? val : input.value).trim();
+
+      var currentEffective = currentDisplayName || currentDiscordName;
+      if (trimmed === currentEffective) {
+        cancelEditingName();
+        return;
+      }
+
+      if (trimmed && (trimmed.length < 2 || trimmed.length > 20)) {
+        showTopToast('Display name must be 2–20 characters', null, 'error');
+        input.focus();
+        input.select();
+        return;
+      }
+
+      isSavingName = true;
+      editBtn.disabled = true;
+
+      fetch('/api/profile', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-csrf-token': window._csrfToken || '' },
+        body: JSON.stringify({ display_name: trimmed })
+      })
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+          isSavingName = false;
+          editBtn.disabled = false;
+          if (data.error) {
+            showTopToast(data.error, null, 'error');
+            input.focus();
+          } else {
+            isEditingName = false;
+            input.style.display = 'none';
+            nameEl.style.display = '';
+            editBtn.innerHTML = geoguideIconSvg('edit');
+            editBtn.title = 'Edit display name';
+            editBtn.setAttribute('aria-label', 'Edit display name');
+
+            currentDisplayName = data.display_name || '';
+            if (window._user) { window._user.display_name = data.display_name; }
+            renderDisplayName(data.display_name, currentDiscordName);
+            renderProfileAvatar(window._user && window._user.avatar_url, data.display_name, currentDiscordName);
+            updateGlobalAvatar(window._user && window._user.avatar_url);
+
+            var msg = data.display_name ? 'Display name updated!' : 'Display name reset to default.';
+            showTopToast(msg, null, 'success');
+          }
+        })
+        .catch(function(e) {
+          isSavingName = false;
+          editBtn.disabled = false;
+          showTopToast('Failed to save: ' + e.message, null, 'error');
+          input.focus();
+        });
+    }
+
+    // Edit button click: toggle edit / save
     document.getElementById('edit-name-btn').addEventListener('click', function() {
-      document.getElementById('name-edit-group').style.display = '';
-      document.getElementById('edit-name-btn').style.display = 'none';
+      if (isEditingName) {
+        saveDisplayName();
+      } else {
+        startEditingName();
+      }
     });
 
-    // Reset button — clear display name back to Discord default
+    // Reset button click
     document.getElementById('reset-name-btn').addEventListener('click', function() {
       var btn = document.getElementById('reset-name-btn');
-      btn.title = 'Resetting...';
-      btn.setAttribute('aria-label', 'Resetting display name...');
+      if (btn.disabled || isSavingName) return;
       btn.disabled = true;
+      cancelEditingName();
+
       fetch('/api/profile', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-csrf-token': window._csrfToken || '' },
@@ -255,104 +415,826 @@
       })
         .then(function(r) { return r.json(); })
         .then(function(data) {
-          if (!data.error) {
-            renderDisplayName('', currentDiscordName);
-            if (currentRole === 'trusted') {
-              var badge = document.createElement('span');
-              badge.className = 'status-badge status-badge--trusted';
-              badge.textContent = 'Trusted';
-              badge.style.cssText = 'margin-left:6px;vertical-align:middle;';
-              document.getElementById('profile-display-name').appendChild(badge);
-            }
-          }
-          btn.innerHTML = geoguideIconSvg('restore');
-          btn.title = 'Reset to default display name';
-          btn.setAttribute('aria-label', 'Reset to default display name');
           btn.disabled = false;
+          if (!data.error) {
+            currentDisplayName = '';
+            if (window._user) { window._user.display_name = ''; }
+            renderDisplayName('', currentDiscordName);
+            renderProfileAvatar(window._user && window._user.avatar_url, '', currentDiscordName);
+            updateGlobalAvatar(window._user && window._user.avatar_url);
+            showTopToast('Display name reset to default.', null, 'success');
+          } else {
+            showTopToast(data.error || 'Failed to reset display name', null, 'error');
+          }
         })
         .catch(function(e) {
-          console.error('Reset name failed:', e);
-          btn.innerHTML = geoguideIconSvg('restore');
-          btn.title = 'Reset to default display name';
-          btn.setAttribute('aria-label', 'Reset to default display name');
           btn.disabled = false;
+          showTopToast('Failed to reset: ' + e.message, null, 'error');
         });
     });
 
-    // Cancel button — hide form, restore value
-    document.getElementById('display-name-cancel').addEventListener('click', function() {
-      var input = document.getElementById('display-name-input');
-      var currentVal = document.getElementById('profile-display-name').textContent.replace(/\s*Trusted$/, '');
-      if (document.getElementById('profile-discord-sub').textContent) {
-        input.value = currentVal;
-      } else {
-        input.value = '';
+    // Click on name to edit
+    document.getElementById('profile-display-name').addEventListener('click', function() {
+      startEditingName();
+    });
+    document.getElementById('profile-display-name').addEventListener('keydown', function(e) {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        startEditingName();
       }
-      document.getElementById('name-edit-group').style.display = 'none';
-      document.getElementById('edit-name-btn').style.display = '';
-      document.getElementById('name-feedback').className = 'form-feedback';
-      document.getElementById('name-feedback').textContent = '';
     });
 
-    // Save button — POST, then switch to static display (no page reload)
-    document.getElementById('display-name-save').addEventListener('click', function() {
-      var input = document.getElementById('display-name-input');
-      var val = input.value.trim();
-      var feedback = document.getElementById('name-feedback');
-      var btn = document.getElementById('display-name-save');
+    // Input events: Enter to save, Escape to cancel, Blur to save/cancel
+    var nameInput = document.getElementById('display-name-input');
+    nameInput.addEventListener('keydown', function(e) {
+      if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) {
+        e.preventDefault();
+        saveDisplayName();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        cancelEditingName();
+      }
+    });
 
-      if (val && (val.length < 2 || val.length > 20)) {
-        feedback.className = 'form-feedback is-error';
-        feedback.textContent = 'Display name must be 2–20 characters.';
+    nameInput.addEventListener('blur', function() {
+      setTimeout(function() {
+        if (isEditingName && !isSavingName) {
+          var trimmed = nameInput.value.trim();
+          var currentEffective = currentDisplayName || currentDiscordName;
+          if (trimmed === currentEffective) {
+            cancelEditingName();
+          } else if (!trimmed || (trimmed.length >= 2 && trimmed.length <= 20)) {
+            saveDisplayName(trimmed);
+          } else {
+            showTopToast('Display name must be 2–20 characters', null, 'error');
+            nameInput.focus();
+          }
+        }
+      }, 150);
+    });
+
+    // ===== Avatar upload & reset =====
+    function updateResetAvatarBtn(avatarUrl) {
+      var btn = document.getElementById('reset-avatar-btn');
+      if (!btn) return;
+      var isCustom = avatarUrl && (avatarUrl.indexOf('/api/profile?action=avatar') >= 0 || avatarUrl.indexOf('/api/avatar') >= 0);
+      btn.style.display = isCustom ? 'inline-flex' : 'none';
+    }
+
+    function renderProfileAvatar(url, displayName, username) {
+      var profileAvatar = document.getElementById('profile-avatar');
+      var fallbackEl = document.getElementById('profile-avatar-fallback');
+      var effectiveName = displayName || username || 'User';
+      var initial = (effectiveName.charAt(0) || '?').toUpperCase();
+      var hasCustomImage = url && !url.includes('cdn.discordapp.com/embed/avatars');
+
+      if (hasCustomImage) {
+        if (profileAvatar) {
+          profileAvatar.src = url;
+          profileAvatar.style.display = 'block';
+          profileAvatar.onerror = function() {
+            this.style.display = 'none';
+            if (fallbackEl) {
+              fallbackEl.textContent = initial;
+              fallbackEl.style.display = 'flex';
+            }
+          };
+        }
+        if (fallbackEl) fallbackEl.style.display = 'none';
+      } else {
+        if (profileAvatar) profileAvatar.style.display = 'none';
+        if (fallbackEl) {
+          fallbackEl.textContent = initial;
+          fallbackEl.style.display = 'flex';
+        }
+      }
+    }
+
+    function updateGlobalAvatar(newUrl) {
+      renderProfileAvatar(newUrl, currentDisplayName, currentDiscordName);
+
+      var navAvatar = document.querySelector('.nav__avatar');
+      var userBtn = document.querySelector('.nav__user-btn');
+      var effectiveName = currentDisplayName || currentDiscordName || 'User';
+      var initial = (effectiveName.charAt(0) || '?').toUpperCase();
+      var hasCustomImage = newUrl && !newUrl.includes('cdn.discordapp.com/embed/avatars');
+
+      if (hasCustomImage) {
+        if (navAvatar) {
+          navAvatar.src = newUrl;
+          navAvatar.style.display = '';
+        } else if (userBtn) {
+          var deco = userBtn.querySelector('.avatar-deco');
+          userBtn.textContent = '';
+          var aImg = document.createElement('img');
+          aImg.className = 'nav__avatar';
+          aImg.src = newUrl;
+          aImg.width = 28;
+          aImg.height = 28;
+          aImg.onerror = function() {
+            userBtn.innerHTML = '';
+            userBtn.textContent = initial;
+            if (deco) userBtn.appendChild(deco);
+          };
+          userBtn.appendChild(aImg);
+          if (deco) userBtn.appendChild(deco);
+        }
+      } else {
+        if (navAvatar) navAvatar.remove();
+        if (userBtn) {
+          var deco = userBtn.querySelector('.avatar-deco');
+          userBtn.innerHTML = '';
+          userBtn.textContent = initial;
+          if (deco) userBtn.appendChild(deco);
+        }
+      }
+
+      if (window._user) {
+        window._user.avatar_url = hasCustomImage ? newUrl : null;
+      }
+      updateResetAvatarBtn(newUrl);
+    }
+
+    function showAvatarFeedback(msg, isSuccess, isError) {
+      if (typeof showTopToast === 'function') {
+        var iconSvg = null;
+        var type = 'info';
+        if (isSuccess) {
+          type = 'success';
+          iconSvg = '<svg viewBox="0 0 20 20" fill="currentColor" width="18" height="18"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/></svg>';
+        } else if (isError) {
+          type = 'error';
+          iconSvg = '<svg viewBox="0 0 20 20" fill="currentColor" width="18" height="18"><path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z" clip-rule="evenodd"/></svg>';
+        } else {
+          iconSvg = '<svg viewBox="0 0 20 20" fill="#c99738" width="18" height="18"><circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="10" cy="10" r="3" fill="currentColor"/></svg>';
+        }
+        showTopToast(msg, iconSvg, type);
+      }
+    }
+
+    function compressAndUploadAvatar(file) {
+      if (!file) return;
+      var validTypes = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+      if (validTypes.indexOf(file.type) === -1) {
+        showAvatarFeedback('Please select a PNG, JPEG, WebP, or GIF image.', false, true);
+        return;
+      }
+      if (file.size > 5 * 1024 * 1024) {
+        showAvatarFeedback('Image file too large (max 5MB).', false, true);
         return;
       }
 
-      btn.disabled = true;
-      btn.textContent = 'Saving...';
-      feedback.className = 'form-feedback';
-      feedback.textContent = '';
+      showAvatarFeedback('Processing image...', false, false);
 
-      fetch('/api/profile', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-csrf-token': window._csrfToken || '' },
-        body: JSON.stringify({ display_name: val })
-      })
-        .then(function(r) { return r.json(); })
-        .then(function(data) {
-          if (data.error) {
-            feedback.className = 'form-feedback is-error';
-            feedback.textContent = data.error;
-            btn.disabled = false;
-            btn.textContent = 'Save';
-          } else {
-            feedback.className = 'form-feedback is-success';
-            feedback.textContent = '✓ Saved';
-            btn.disabled = false;
-            btn.textContent = 'Save';
-            // Switch to static display — no page reload
-            renderDisplayName(data.display_name, currentDiscordName);
-            if (currentRole === 'trusted') {
-              var trustedBadge = document.createElement('span');
-              trustedBadge.className = 'status-badge status-badge--trusted';
-              trustedBadge.textContent = 'Trusted';
-              trustedBadge.style.cssText = 'margin-left:6px;vertical-align:middle;';
-              document.getElementById('profile-display-name').appendChild(trustedBadge);
+      var reader = new FileReader();
+      reader.onload = function(e) {
+        var img = new Image();
+        img.onload = function() {
+          var canvas = document.createElement('canvas');
+          var size = 256;
+          canvas.width = size;
+          canvas.height = size;
+          var ctx = canvas.getContext('2d');
+
+          // Center crop to 1:1 square
+          var minDim = Math.min(img.width, img.height);
+          var sx = (img.width - minDim) / 2;
+          var sy = (img.height - minDim) / 2;
+
+          ctx.drawImage(img, sx, sy, minDim, minDim, 0, 0, size, size);
+
+          var mime = 'image/webp';
+          var dataUrl = canvas.toDataURL('image/webp', 0.85);
+          if (!dataUrl.startsWith('data:image/webp')) {
+            mime = 'image/jpeg';
+            dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+          }
+
+          var overlay = document.getElementById('change-avatar-btn');
+          if (overlay) overlay.style.pointerEvents = 'none';
+          showAvatarFeedback('Uploading avatar...', false, false);
+
+          fetch('/api/profile', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-csrf-token': window._csrfToken || ''
+            },
+            body: JSON.stringify({
+              action: 'avatar',
+              data: dataUrl,
+              mime: mime
+            })
+          })
+          .then(function(r) { return r.json(); })
+          .then(function(res) {
+            if (overlay) overlay.style.pointerEvents = '';
+            if (res.success && res.avatar_url) {
+              updateGlobalAvatar(res.avatar_url);
+              showAvatarFeedback('Avatar updated successfully!', true, false);
+            } else {
+              showAvatarFeedback(res.error || 'Failed to update avatar.', false, true);
             }
-            setTimeout(function() {
-              document.getElementById('name-edit-group').style.display = 'none';
-              document.getElementById('edit-name-btn').style.display = '';
-              feedback.className = 'form-feedback';
-              feedback.textContent = '';
-            }, 1200);
+          })
+          .catch(function(err) {
+            if (overlay) overlay.style.pointerEvents = '';
+            showAvatarFeedback('Network error while uploading avatar.', false, true);
+          });
+        };
+        img.onerror = function() {
+          showAvatarFeedback('Failed to load image file.', false, true);
+        };
+        img.src = e.target.result;
+      };
+      reader.onerror = function() {
+        showAvatarFeedback('Failed to read image file.', false, true);
+      };
+      reader.readAsDataURL(file);
+    }
+
+    var avatarFileInput = document.getElementById('avatar-file-input');
+    var changeAvatarBtn = document.getElementById('change-avatar-btn');
+    if (changeAvatarBtn && avatarFileInput) {
+      changeAvatarBtn.addEventListener('click', function() {
+        avatarFileInput.click();
+      });
+      avatarFileInput.addEventListener('change', function() {
+        if (avatarFileInput.files && avatarFileInput.files[0]) {
+          compressAndUploadAvatar(avatarFileInput.files[0]);
+          avatarFileInput.value = '';
+        }
+      });
+    }
+
+    var resetAvatarBtn = document.getElementById('reset-avatar-btn');
+    if (resetAvatarBtn) {
+      resetAvatarBtn.addEventListener('click', function() {
+        resetAvatarBtn.disabled = true;
+        resetAvatarBtn.textContent = 'Resetting...';
+
+        fetch('/api/profile', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-csrf-token': window._csrfToken || ''
+          },
+          body: JSON.stringify({ action: 'reset-avatar' })
+        })
+        .then(function(r) { return r.json(); })
+        .then(function(res) {
+          resetAvatarBtn.disabled = false;
+          resetAvatarBtn.textContent = 'Reset to Discord';
+          if (res.success) {
+            updateGlobalAvatar(res.avatar_url || '');
+            showAvatarFeedback('Avatar reset to Discord default.', true, false);
+          } else {
+            showAvatarFeedback(res.error || 'Failed to reset avatar.', false, true);
           }
         })
-        .catch(function(e) {
-          feedback.className = 'form-feedback is-error';
-          feedback.textContent = 'Failed to save: ' + e.message;
-          btn.disabled = false;
-          btn.textContent = 'Save';
+        .catch(function() {
+          resetAvatarBtn.disabled = false;
+          resetAvatarBtn.textContent = 'Reset to Discord';
+          showAvatarFeedback('Network error while resetting avatar.', false, true);
         });
-    });
+      });
+    }
+
+    // ===== Dual-Slot Titles & Avatar Decorations =====
+    var _allUserTitles = [];
+    var _allUserTiers = [];
+    var _allUserHonors = [];
+    var _equippedTitleId = null;
+    var _equippedTierId = null;
+    var _approvedMetaCount = 0;
+
+    function renderProfileDecoration(titleId, tierId) {
+      if (titleId !== undefined) _equippedTitleId = titleId || null;
+      if (tierId !== undefined) _equippedTierId = tierId || null;
+
+      var container = document.querySelector('.profile-avatar-container');
+      var wrap = document.getElementById('avatar-wrap');
+      var box = document.getElementById('avatar-box');
+
+      if (typeof window.renderProfileAvatarDecoration === 'function') {
+        window.renderProfileAvatarDecoration(container, wrap, _equippedTitleId, _equippedTierId);
+      }
+
+      var effectiveName = currentDisplayName || currentDiscordName || 'User';
+      var tooltip = (typeof window.formatAvatarTooltip === 'function')
+        ? window.formatAvatarTooltip(effectiveName, _equippedTitleId, _equippedTierId)
+        : effectiveName;
+      if (box) box.setAttribute('title', tooltip);
+      if (wrap) wrap.setAttribute('title', tooltip);
+
+      // Also sync top navbar avatar
+      var navBtn = document.querySelector('.nav__user-btn');
+      if (navBtn && typeof window.applyAvatarDecoration === 'function') {
+        window.applyAvatarDecoration(navBtn, _equippedTitleId, _equippedTierId, { userName: effectiveName });
+      }
+    }
+
+    // Top center toast notification (unified via GeoUI.toast)
+    function showTopToast(msg, iconSvg, type) {
+      if (window.GeoUI && typeof window.GeoUI.toast === 'function') {
+        window.GeoUI.toast(msg, {
+          id: 'profile-top-toast',
+          position: 'top',
+          type: type || 'default',
+          duration: 2400
+        });
+        return;
+      }
+      var existing = document.querySelector('.profile-top-toast');
+      if (existing) existing.remove();
+
+      var toast = document.createElement('div');
+      var cls = 'profile-top-toast';
+      if (type === 'error') cls += ' profile-top-toast--error';
+      else if (type === 'success') cls += ' profile-top-toast--success';
+      toast.className = cls;
+      toast.setAttribute('role', 'status');
+
+      if (!iconSvg) {
+        if (type === 'error') {
+          iconSvg = '<svg viewBox="0 0 20 20" fill="currentColor" width="18" height="18"><path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z" clip-rule="evenodd"/></svg>';
+        } else if (type === 'success') {
+          iconSvg = '<svg viewBox="0 0 20 20" fill="currentColor" width="18" height="18"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/></svg>';
+        }
+      }
+
+      if (iconSvg) {
+        var iconSpan = document.createElement('span');
+        iconSpan.className = 'profile-top-toast__icon';
+        iconSpan.innerHTML = iconSvg;
+        toast.appendChild(iconSpan);
+      }
+
+      var textSpan = document.createElement('span');
+      textSpan.textContent = msg;
+      toast.appendChild(textSpan);
+
+      document.body.appendChild(toast);
+
+      requestAnimationFrame(function() {
+        toast.classList.add('is-visible');
+      });
+
+      setTimeout(function() {
+        toast.classList.remove('is-visible');
+        setTimeout(function() {
+          if (toast.parentNode) toast.remove();
+        }, 300);
+      }, 2400);
+    }
+
+    function initUserTitles(titles, equippedTitleId, tiers, equippedTierId, approvedCount) {
+      var loadingEl = document.getElementById('titles-loading');
+      var journeySec = document.getElementById('journey-section');
+      var honorsSec = document.getElementById('honors-section');
+
+      _equippedTitleId = equippedTitleId || null;
+      _equippedTierId = equippedTierId || null;
+      _allUserTitles = titles || [];
+      _approvedMetaCount = approvedCount || 0;
+
+      // Extract tiers and honors
+      if (tiers && tiers.length > 0) {
+        _allUserTiers = tiers;
+      } else {
+        _allUserTiers = _allUserTitles.filter(function(t) { return t.category === 'progression'; });
+      }
+      _allUserHonors = _allUserTitles.filter(function(t) { return t.category !== 'progression'; });
+
+      if (loadingEl) loadingEl.style.display = 'none';
+      if (journeySec) journeySec.style.display = 'block';
+      if (honorsSec) honorsSec.style.display = 'block';
+
+      // Dynamic subtitle encouragement
+      var unlockedTiersCount = _allUserTiers.filter(function(t) { return t.unlocked; }).length;
+      var unlockedHonorsCount = _allUserHonors.filter(function(t) { return t.unlocked; }).length;
+      var unlockedCount = unlockedTiersCount + unlockedHonorsCount;
+      var totalUnlocked = unlockedCount;
+      var descEl = document.getElementById('titles-desc');
+      if (descEl) {
+        if (unlockedCount === 0) {
+          descEl.innerHTML = '✨ <strong>Welcome, explorer!</strong> Submit your first approved meta to unlock your first contributor badge. Every contribution guides navigators worldwide!';
+        } else {
+          descEl.textContent = 'You have unlocked ' + totalUnlocked + ' badge' + (totalUnlocked > 1 ? 's' : '') + '! Click any unlocked badge or title to equip or unequip.';
+        }
+      }
+
+      renderProfileDecoration(_equippedTitleId, _equippedTierId);
+      renderJourneyRoadmap(_allUserTiers, _equippedTierId, _approvedMetaCount);
+      renderHonorsGrid(_allUserHonors, _equippedTitleId);
+
+      // Check if user has an uncelebrated newly unlocked tier (use _profileUserId so it works before auth.js settles)
+      var celebUserId = _profileUserId || (window._user && window._user.id);
+      if (celebUserId && typeof window.showAchievementCelebrationModal === 'function') {
+        var storageKey = 'geoguide_celebrated_tier_' + celebUserId;
+        var lastTier = localStorage.getItem(storageKey);
+        var highestTierObj = null;
+        for (var i = _allUserTiers.length - 1; i >= 0; i--) {
+          if (_allUserTiers[i].unlocked) {
+            highestTierObj = _allUserTiers[i];
+            break;
+          }
+        }
+        if (highestTierObj && highestTierObj.id !== lastTier) {
+          localStorage.setItem(storageKey, highestTierObj.id);
+          if (lastTier !== null) {
+            setTimeout(function() {
+              window.showAchievementCelebrationModal(highestTierObj, { isInspect: false });
+            }, 600);
+          }
+        }
+      }
+    }
+
+    function loadUserTitles() {
+      var loadingEl = document.getElementById('titles-loading');
+      if (!loadingEl) return;
+
+      fetch('/api/profile?action=titles')
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+          initUserTitles(data.titles, data.equipped_title, data.tiers, data.equipped_tier, data.user_total_approved);
+        })
+        .catch(function(e) {
+          loadingEl.style.display = 'none';
+          showTopToast('Failed to load titles: ' + e.message);
+        });
+    }
+
+    function renderJourneyRoadmap(tiers, equippedTierId, approvedCount) {
+      var section = document.getElementById('journey-section');
+      if (!section) return;
+      section.innerHTML = '';
+
+      var total = Number(approvedCount) || 0;
+      var highestUnlocked = null;
+      var nextTarget = null;
+
+      (tiers || []).forEach(function(t) {
+        if (t.unlocked) highestUnlocked = t;
+        else if (!nextTarget) nextTarget = t;
+      });
+
+      // Roadmap Wrapper
+      var roadmap = document.createElement('div');
+      roadmap.className = 'journey-roadmap';
+
+      // Header line
+      var header = document.createElement('div');
+      header.className = 'journey-roadmap__header';
+
+      var titleDiv = document.createElement('div');
+      titleDiv.innerHTML = '<h4 style="margin:0;font-size:15px;font-family:var(--font-display);color:var(--ink-charcoal);">Contributor Journey</h4>';
+
+      var metaDiv = document.createElement('div');
+      metaDiv.className = 'journey-roadmap__meta';
+      if (nextTarget) {
+        var needed = (nextTarget.progress && nextTarget.progress.target) ? nextTarget.progress.target - total : 0;
+        metaDiv.textContent = total + ' Approved · Next: ' + nextTarget.name + ' (' + needed + ' more)';
+      } else {
+        metaDiv.textContent = total + ' Approved · All 7 Milestones Achieved! 👑';
+      }
+
+      header.appendChild(titleDiv);
+      header.appendChild(metaDiv);
+      roadmap.appendChild(header);
+
+      // Track grid
+      var track = document.createElement('div');
+      track.className = 'journey-track';
+
+      (tiers || []).forEach(function(t) {
+        var isEquipped = (t.id === equippedTierId);
+        var isHighest = (highestUnlocked && highestUnlocked.id === t.id);
+        var isNext = (nextTarget && nextTarget.id === t.id);
+
+        var node = document.createElement('div');
+        node.className = 'journey-node'
+          + (t.unlocked ? ' is-unlocked' : (isNext ? ' is-next-target' : ' is-locked'))
+          + (isEquipped ? ' is-equipped' : '')
+          + (isHighest ? ' is-active' : '');
+
+        var need = (t.progress && t.progress.target) ? Math.max(0, t.progress.target - total) : 0;
+
+        var targetVal = (t.progress && t.progress.target) ? t.progress.target : 1;
+        var pct = Math.min(100, Math.max(0, Math.round((total / targetVal) * 100)));
+
+        if (t.unlocked) {
+          node.setAttribute('role', 'button');
+          node.setAttribute('tabindex', '0');
+          node.setAttribute('aria-pressed', isEquipped ? 'true' : 'false');
+          node.setAttribute('title', isEquipped ? t.name + ' (Equipped) · Click to inspect' : 'Click to equip & inspect ' + t.name);
+
+          node.addEventListener('click', function() {
+            if (!isEquipped) {
+              toggleEquipTier(t.id, t.name);
+            }
+            if (typeof window.showAchievementCelebrationModal === 'function') {
+              window.showAchievementCelebrationModal(t, { isInspect: true });
+            }
+          });
+
+          node.addEventListener('keydown', function(e) {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              node.click();
+            }
+          });
+        } else if (isNext) {
+          node.setAttribute('role', 'button');
+          node.setAttribute('tabindex', '0');
+          node.setAttribute('aria-label', 'Next Challenge: ' + t.name + ', ' + need + ' more approved contribution' + (need > 1 ? 's' : '') + ' to unlock');
+          node.setAttribute('title', 'Next Challenge: Submit ' + need + ' more approved contribution' + (need > 1 ? 's' : '') + ' to unlock ' + t.name + '!');
+
+          node.addEventListener('click', function() {
+            if (typeof showTopToast === 'function') {
+              showTopToast(
+                'Next Challenge: ' + need + ' more approved contribution' + (need > 1 ? 's' : '') + ' to unlock ' + t.name + '!',
+                '<svg viewBox="0 0 20 20" fill="#c99738" width="18" height="18"><path fill-rule="evenodd" d="M5 9V7a5 5 0 0110 0v2a2 2 0 012 2v5a2 2 0 012 2H5a2 2 0 01-2-2v-5a2 2 0 012-2zm8-2v2H7V7a3 3 0 016 0z" clip-rule="evenodd"/></svg>'
+              );
+            }
+          });
+
+          node.addEventListener('keydown', function(e) {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              node.click();
+            }
+          });
+        } else {
+          node.setAttribute('title', 'Locked: ' + need + ' more approved contribution' + (need > 1 ? 's' : '') + ' needed');
+        }
+
+        var iconWrap = document.createElement('div');
+        iconWrap.className = 'journey-node__icon-wrap';
+
+        if (t.type === 'scout') iconWrap.innerHTML = window.SCOUT_SVG || '';
+        else if (t.type === 'explorer') iconWrap.innerHTML = window.EXPLORER_SVG || '';
+        else if (t.type === 'navigator') iconWrap.innerHTML = window.NAVIGATOR_SVG || '';
+        else if (t.type === 'pioneer') iconWrap.innerHTML = window.PIONEER_SVG || '';
+        else if (t.type === 'trailblazer') iconWrap.innerHTML = window.TRAILBLAZER_SVG || '';
+        else if (t.type === 'legend') iconWrap.innerHTML = window.LEGEND_SVG || '';
+        else if (t.type === 'sovereign') iconWrap.innerHTML = window.SOVEREIGN_SVG || '';
+
+        // Badge indicator in corner of icon
+        if (isEquipped) {
+          var b = document.createElement('span');
+          b.className = 'journey-node__badge';
+          b.innerHTML = '✓';
+          b.setAttribute('title', 'Equipped');
+          iconWrap.appendChild(b);
+        } else if (isHighest) {
+          var a = document.createElement('span');
+          a.className = 'journey-node__badge journey-node__badge--active';
+          a.innerHTML = '★';
+          a.setAttribute('title', 'Highest Earned Tier');
+          iconWrap.appendChild(a);
+        } else if (isNext) {
+          var n = document.createElement('span');
+          n.className = 'journey-node__badge journey-node__badge--next';
+          n.innerHTML = '<svg viewBox="0 0 20 20" fill="currentColor" width="9" height="9"><path fill-rule="evenodd" d="M5 9V7a5 5 0 0110 0v2a2 2 0 012 2v5a2 2 0 012 2H5a2 2 0 01-2-2v-5a2 2 0 012-2zm8-2v2H7V7a3 3 0 016 0z" clip-rule="evenodd"/></svg>';
+          n.setAttribute('title', 'Locked · Next Challenge');
+          iconWrap.appendChild(n);
+        }
+
+        var targetEl = document.createElement('div');
+        targetEl.className = 'journey-node__target';
+        targetEl.textContent = targetVal + ' Metas';
+
+        var nameEl = document.createElement('div');
+        nameEl.className = 'journey-node__name';
+        nameEl.textContent = t.name;
+
+        var statusEl = document.createElement('div');
+        statusEl.className = 'journey-node__status';
+        if (isEquipped) {
+          statusEl.textContent = 'Equipped';
+        } else if (t.unlocked) {
+          statusEl.textContent = 'Unlocked';
+        } else if (isNext) {
+          statusEl.className = 'journey-node__status is-next';
+          statusEl.innerHTML = '<div class="journey-node__progress-bar">'
+            + '<div class="journey-node__progress-fill" style="width:' + pct + '%;"></div>'
+            + '</div>'
+            + '<div class="journey-node__ratio">' + total + ' / ' + targetVal + '</div>'
+            + '<div class="journey-node__status-need">' + need + ' to go</div>';
+        } else {
+          statusEl.textContent = total + ' / ' + targetVal;
+        }
+
+        if (isNext) {
+          var tag = document.createElement('span');
+          tag.className = 'journey-node__next-tag';
+          tag.textContent = 'Next Challenge';
+          node.appendChild(tag);
+        }
+
+        node.appendChild(iconWrap);
+        node.appendChild(targetEl);
+        node.appendChild(nameEl);
+        node.appendChild(statusEl);
+
+        track.appendChild(node);
+      });
+
+      roadmap.appendChild(track);
+      section.appendChild(roadmap);
+    }
+
+    function renderHonorsGrid(honors, equippedTitleId) {
+      var listEl = document.getElementById('titles-list');
+      if (!listEl) return;
+      listEl.innerHTML = '';
+
+      if (!honors || honors.length === 0) {
+        listEl.innerHTML = '<div style="grid-column:1/-1;color:var(--ink-faded);font-size:13px;padding:8px 0;">No honorary crowns yet. Submit metas across countries or receive positive reactions to unlock country GOAT crowns!</div>';
+        return;
+      }
+
+      honors.forEach(function(t) {
+        var card = document.createElement('div');
+        var isEquipped = (t.id === equippedTitleId);
+        card.className = 'title-card'
+          + (t.unlocked ? ' is-unlocked' : ' is-locked')
+          + (isEquipped ? ' is-equipped' : '');
+
+        if (t.unlocked) {
+          card.setAttribute('role', 'button');
+          card.setAttribute('tabindex', '0');
+          card.setAttribute('aria-pressed', isEquipped ? 'true' : 'false');
+          card.setAttribute('title', isEquipped ? t.name + ' (Equipped) · Click to inspect' : 'Click to equip & inspect ' + t.name);
+
+          card.addEventListener('click', function() {
+            if (!isEquipped) {
+              toggleEquipTitle(t.id, t.name);
+            }
+            if (typeof window.showAchievementCelebrationModal === 'function') {
+              window.showAchievementCelebrationModal(t, { isInspect: true });
+            }
+          });
+
+          card.addEventListener('keydown', function(e) {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              card.click();
+            }
+          });
+        } else {
+          card.setAttribute('title', 'Locked: complete requirements to unlock');
+        }
+
+        var iconWrap = document.createElement('div');
+        iconWrap.className = 'title-card__icon';
+        if (t.type === 'crown') {
+          iconWrap.innerHTML = window.CROWN_SVG || '';
+          if (t.flag) {
+            var f = document.createElement('img');
+            f.src = 'https://flagcdn.com/w40/' + encodeURIComponent(t.flag) + '.png';
+            f.alt = t.flag;
+            f.style.cssText = 'position:absolute;bottom:4px;left:50%;transform:translateX(-50%);width:16px;height:11px;object-fit:cover;border-radius:1px;box-shadow:0 0 0 0.5px rgba(0,0,0,0.4);';
+            iconWrap.appendChild(f);
+          }
+        } else if (t.type === 'star') {
+          iconWrap.innerHTML = window.STAR_MEDAL_SVG || '';
+        } else if (t.type === 'compass') {
+          iconWrap.innerHTML = window.COMPASS_SVG || '';
+        }
+
+        var body = document.createElement('div');
+        body.className = 'title-card__body';
+
+        var nameEl = document.createElement('div');
+        nameEl.className = 'title-card__name';
+        nameEl.textContent = t.name;
+
+        var descEl = document.createElement('div');
+        descEl.className = 'title-card__desc';
+        descEl.textContent = t.desc;
+
+        var progEl = document.createElement('div');
+        progEl.className = 'title-card__progress';
+        if (t.unlocked) {
+          progEl.textContent = '✓ Unlocked' + (t.progress && t.progress.rank ? ' · Rank #' + t.progress.rank : '');
+        } else {
+          var cur = (t.progress && t.progress.current) || 0;
+          var tgt = (t.progress && t.progress.target) || 0;
+          progEl.textContent = 'Progress: ' + cur + ' / ' + tgt + (t.progress && t.progress.rank ? ' · Rank #' + t.progress.rank : '');
+        }
+
+        body.appendChild(nameEl);
+        body.appendChild(descEl);
+        body.appendChild(progEl);
+
+        var statusIcon = document.createElement('span');
+        statusIcon.className = 'title-card__status-icon';
+        if (isEquipped) {
+          statusIcon.innerHTML = '<svg viewBox="0 0 20 20" fill="#c99738" width="18" height="18"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/></svg>';
+        } else if (!t.unlocked) {
+          statusIcon.innerHTML = '<svg viewBox="0 0 20 20" fill="#a0988a" width="15" height="15"><path fill-rule="evenodd" d="M5 9V7a5 5 0 0110 0v2a2 2 0 012 2v5a2 2 0 01-2 2H5a2 2 0 01-2-2v-5a2 2 0 012-2zm8-2v2H7V7a3 3 0 016 0z" clip-rule="evenodd"/></svg>';
+        }
+
+        card.appendChild(iconWrap);
+        card.appendChild(body);
+        card.appendChild(statusIcon);
+        listEl.appendChild(card);
+      });
+    }
+
+    var _profileUserId = null;
+    var _equipTierSeq = 0;
+    var _equipTitleSeq = 0;
+
+    function toggleEquipTier(tierId, tierName) {
+      var seq = ++_equipTierSeq;
+      fetch('/api/profile', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-csrf-token': window._csrfToken || ''
+        },
+        body: JSON.stringify({
+          action: 'equip-tier',
+          tier_id: tierId || 'none'
+        })
+      })
+      .then(function(r) { return r.json(); })
+      .then(function(res) {
+        if (seq !== _equipTierSeq) return;
+        if (res.success) {
+          _equippedTierId = res.equipped_tier || null;
+          if (window._user) {
+            window._user.equipped_tier = _equippedTierId;
+          }
+          renderProfileDecoration(_equippedTitleId, _equippedTierId);
+          renderJourneyRoadmap(_allUserTiers, _equippedTierId, _approvedMetaCount);
+
+          if (_equippedTierId) {
+            showTopToast(
+              'Equipped ' + (tierName || 'tier badge') + '!',
+              '<svg viewBox="0 0 20 20" fill="#4a7c59" width="18" height="18"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/></svg>'
+            );
+          } else {
+            showTopToast(
+              'Unequipped contributor badge',
+              '<svg viewBox="0 0 20 20" fill="#a0988a" width="18" height="18"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clip-rule="evenodd"/></svg>'
+            );
+          }
+        } else {
+          showTopToast(res.error || 'Failed to update tier.');
+        }
+      })
+      .catch(function(e) {
+        showTopToast('Network error: ' + e.message);
+      });
+    }
+
+    function toggleEquipTitle(titleId, titleName) {
+      var seq = ++_equipTitleSeq;
+      fetch('/api/profile', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-csrf-token': window._csrfToken || ''
+        },
+        body: JSON.stringify({
+          action: 'equip-title',
+          title_id: titleId || 'none'
+        })
+      })
+      .then(function(r) { return r.json(); })
+      .then(function(res) {
+        if (seq !== _equipTitleSeq) return;
+        if (res.success) {
+          _equippedTitleId = res.equipped_title || null;
+          if (window._user) {
+            window._user.equipped_title = _equippedTitleId;
+          }
+          renderProfileDecoration(_equippedTitleId, _equippedTierId);
+          renderHonorsGrid(_allUserHonors, _equippedTitleId);
+
+          if (_equippedTitleId) {
+            showTopToast(
+              'Equipped ' + (titleName || 'title') + '!',
+              '<svg viewBox="0 0 20 20" fill="#4a7c59" width="18" height="18"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/></svg>'
+            );
+          } else {
+            showTopToast(
+              'Unequipped avatar crown',
+              '<svg viewBox="0 0 20 20" fill="#a0988a" width="18" height="18"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clip-rule="evenodd"/></svg>'
+            );
+          }
+        } else {
+          showTopToast(res.error || 'Failed to update title.');
+        }
+      })
+      .catch(function(e) {
+        showTopToast('Network error: ' + e.message);
+      });
+    }
 
     var _rawFavorites = [];
     var _favSort = 'newest';
@@ -625,62 +1507,48 @@
           actions.appendChild(flagImg);
         }
 
-        var viewBtn = document.createElement('a');
-        viewBtn.className = 'ghost-icon-btn review-btn--view';
-        viewBtn.href = nameLink.href;
-        viewBtn.title = 'View region on map';
-        viewBtn.setAttribute('aria-label', 'View region on map');
-        viewBtn.innerHTML = geoguideIconSvg('view');
+        var viewBtn = createIconButton({
+          icon: 'view',
+          href: nameLink.href,
+          label: 'View region on map',
+          className: 'review-btn--view'
+        });
         actions.appendChild(viewBtn);
 
-        var shareBtn = document.createElement('button');
-        shareBtn.type = 'button';
-        shareBtn.className = 'ghost-icon-btn review-btn--share';
-        shareBtn.title = 'Share link';
-        shareBtn.setAttribute('aria-label', 'Share link');
-        shareBtn.innerHTML = geoguideIconSvg('share');
-        shareBtn.addEventListener('click', function() {
-          copyToClipboard(buildExploreShareUrl(r), function() {
-            shareBtn.innerHTML = '<span style="font-size:14px;font-weight:bold;color:var(--status-approved,#2e7d32);">✓</span>';
-            shareBtn.title = 'Link copied!';
-            setTimeout(function() {
-              shareBtn.innerHTML = geoguideIconSvg('share');
-              shareBtn.title = 'Share link';
-            }, 1000);
-          }, function() {
-            shareBtn.title = 'Failed to copy';
-            setTimeout(function() {
-              shareBtn.innerHTML = geoguideIconSvg('share');
-              shareBtn.title = 'Share link';
-            }, 1000);
-          });
+        var shareBtn = createIconButton({
+          label: 'Share link',
+          className: 'review-btn--share',
+          onClick: function() {
+            copyWithFeedback(shareBtn, buildExploreShareUrl(r), 'Share link');
+          }
         });
+        shareBtn.innerHTML = geoguideIconSvg('share');
         actions.appendChild(shareBtn);
 
-        var rmBtn = document.createElement('button');
-        rmBtn.type = 'button';
-        rmBtn.className = 'ghost-icon-btn ghost-icon-btn--danger review-btn--reject';
-        rmBtn.title = 'Remove from favorites';
-        rmBtn.setAttribute('aria-label', 'Remove from favorites');
-        rmBtn.innerHTML = geoguideIconSvg('delete');
-        rmBtn.addEventListener('click', function() {
-          rmBtn.disabled = true;
-          fetch('/api/reactions', {
-            method: 'DELETE',
-            headers: { 'Content-Type': 'application/json', 'x-csrf-token': window._csrfToken || '' },
-            body: JSON.stringify({ action: 'favorite', region_id: r.id })
-          })
-            .then(function(res) { return res.json(); })
-            .then(function(d) {
-              if (d && d.favorited === false) {
-                _rawFavorites = _rawFavorites.filter(function(x) { return x.id !== r.id; });
-                updateFavCountryMenu();
-                filterAndRenderFavorites();
-              } else {
-                rmBtn.disabled = false;
-              }
+        var rmBtn = createIconButton({
+          icon: 'delete',
+          label: 'Remove from favorites',
+          danger: true,
+          className: 'review-btn--reject',
+          onClick: function() {
+            rmBtn.disabled = true;
+            fetch('/api/reactions', {
+              method: 'DELETE',
+              headers: { 'Content-Type': 'application/json', 'x-csrf-token': window._csrfToken || '' },
+              body: JSON.stringify({ action: 'favorite', region_id: r.id })
             })
-            .catch(function() { rmBtn.disabled = false; });
+              .then(function(res) { return res.json(); })
+              .then(function(d) {
+                if (d && d.favorited === false) {
+                  _rawFavorites = _rawFavorites.filter(function(x) { return x.id !== r.id; });
+                  updateFavCountryMenu();
+                  filterAndRenderFavorites();
+                } else {
+                  rmBtn.disabled = false;
+                }
+              })
+              .catch(function() { rmBtn.disabled = false; });
+          }
         });
         actions.appendChild(rmBtn);
 
@@ -802,13 +1670,9 @@
         clearBtn.type = 'button';
         clearBtn.className = 'note-btn note-btn--clear';
         clearBtn.textContent = 'Clear';
-        var feedback = document.createElement('span');
-        feedback.className = 'form-feedback';
-        feedback.style.cssText = 'font-size:12px;';
         actions.appendChild(saveBtn);
         actions.appendChild(cancelBtn);
         actions.appendChild(clearBtn);
-        actions.appendChild(feedback);
         editor.appendChild(ta);
         editor.appendChild(actions);
         wrap.appendChild(editor);
@@ -846,7 +1710,6 @@
         saveBtn.addEventListener('click', function() {
           var val = ta.value.trim();
           saveBtn.disabled = true; saveBtn.textContent = 'Saving…';
-          feedback.className = 'form-feedback'; feedback.textContent = '';
           fetch('/api/profile', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'x-csrf-token': window._csrfToken || '' },
@@ -856,20 +1719,17 @@
             .then(function(d) {
               if (d.error) {
                 saveBtn.disabled = false; saveBtn.textContent = 'Save';
-                feedback.className = 'form-feedback is-error';
-                feedback.textContent = d.error;
+                showTopToast(d.error, null, 'error');
                 return;
               }
               n.note = d.note; n.status = d.status;
               status.textContent = d.status === 'approved' ? 'Public' : (d.status === 'pending' ? 'Pending review' : '');
               saveBtn.disabled = false; saveBtn.textContent = 'Save';
-              feedback.className = 'form-feedback'; feedback.textContent = '';
               refreshView();
             })
             .catch(function(e) {
               saveBtn.disabled = false; saveBtn.textContent = 'Save';
-              feedback.className = 'form-feedback is-error';
-              feedback.textContent = 'Failed to save: ' + e.message;
+              showTopToast('Failed to save: ' + e.message, null, 'error');
             });
         });
 
