@@ -70,7 +70,8 @@ ok(validUrl.includes('pano=s7A1c62eO-o0P4D1nRUpwg'), 'buildStreetViewUrl preserv
 ok(!exploreHtml.includes('id="sv-fallback-btn"'), 'explore.html does NOT contain manual sv-fallback-btn (UI is clean)');
 ok(modalJs.includes('_panoHealthCache'), 'modal.js defines _panoHealthCache for pano pre-check caching');
 ok(modalJs.includes('maps.googleapis.com/maps/api/streetview/metadata'), 'modal.js queries Google Street View Metadata API');
-ok(modalJs.includes("meta.status !== 'OK'"), 'modal.js detects all non-OK metadata statuses (ZERO_RESULTS, INVALID_REQUEST, NOT_FOUND)');
+ok(modalJs.includes('_isDeadPanoStatus(meta.status)') && modalJs.includes("meta.status === 'REQUEST_DENIED'"),
+  'modal.js falls back only on dead pano statuses (ZERO_RESULTS, NOT_FOUND, INVALID_REQUEST) and guards REQUEST_DENIED');
 ok(scriptJs.includes('checkPanoMetadata'), 'check-streetview-health.js defines checkPanoMetadata');
 ok(scriptJs.includes('INVALID_REQUEST'), 'check-streetview-health.js handles INVALID_REQUEST and NOT_FOUND pano statuses');
 ok(scriptJs.includes('tursoFetch'), 'check-streetview-health.js handles automated DB repairs');

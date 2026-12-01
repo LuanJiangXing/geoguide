@@ -579,8 +579,13 @@ function submitReaction(regionId, type, rowEl, isCancel) {
     });
 }
 
-// In-memory cache for Street View panorama health status (panoId -> 'OK' | 'ZERO_RESULTS')
+// In-memory cache for Street View panorama health status (panoId -> 'OK' | 'ZERO_RESULTS' | ...)
 var _panoHealthCache = new Map();
+var _panoMetadataDenied = false;
+
+function _isDeadPanoStatus(status) {
+  return status === 'ZERO_RESULTS' || status === 'NOT_FOUND' || status === 'INVALID_REQUEST';
+}
 
 /**
  * Render the Street View carousel for a multi-streetview submission.
@@ -663,9 +668,9 @@ function renderCarousel(region) {
     var hasPano = !!(rawSv && rawSv.pano);
     var hasCoords = !!(rawSv && typeof rawSv.lat === 'number' && (rawSv.lat !== 0 || rawSv.lng !== 0));
 
-    // If this pano was already verified as non-OK (ZERO_RESULTS, INVALID_REQUEST, NOT_FOUND),
-    // silently drop pano and use coordinates
-    var isKnownBroken = hasPano && hasCoords && _panoHealthCache.has(rawSv.pano) && (_panoHealthCache.get(rawSv.pano) !== 'OK');
+    // If this pano was already verified as genuinely broken (ZERO_RESULTS, INVALID_REQUEST, NOT_FOUND),
+    // silently drop pano and use coordinates. Never strip pano on REQUEST_DENIED / OVER_QUERY_LIMIT.
+    var isKnownBroken = hasPano && hasCoords && _panoHealthCache.has(rawSv.pano) && _isDeadPanoStatus(_panoHealthCache.get(rawSv.pano));
     var sv = isKnownBroken ? Object.assign({}, rawSv, { pano: null }) : rawSv;
 
     var valid = sv && (sv.pano || (typeof sv.lat === 'number' && (sv.lat !== 0 || sv.lng !== 0)));
@@ -686,7 +691,7 @@ function renderCarousel(region) {
       var apiKey = window.__GEOCONFIG__ && window.__GEOCONFIG__.GOOGLE_MAPS_API_KEY;
 
       // Silent background health check for pano if not yet verified
-      if (hasPano && hasCoords && apiKey && !_panoHealthCache.has(rawSv.pano)) {
+      if (hasPano && hasCoords && apiKey && !_panoMetadataDenied && !_panoHealthCache.has(rawSv.pano)) {
         var checkPano = rawSv.pano;
         var metaUrl = 'https://maps.googleapis.com/maps/api/streetview/metadata?pano='
           + encodeURIComponent(checkPano) + '&key=' + encodeURIComponent(apiKey);
@@ -694,8 +699,12 @@ function renderCarousel(region) {
           .then(function(r) { return r.json(); })
           .then(function(meta) {
             if (!meta || !meta.status) return;
+            if (meta.status === 'REQUEST_DENIED') {
+              _panoMetadataDenied = true;
+              return;
+            }
             _panoHealthCache.set(checkPano, meta.status);
-            if (meta.status !== 'OK') {
+            if (_isDeadPanoStatus(meta.status)) {
               // Pano is broken (ZERO_RESULTS, INVALID_REQUEST, NOT_FOUND)!
               // If user is still viewing this entry, silently reload with coordinates
               if (modal._renderGen !== renderGen || modal._svIndex !== index || showToken !== _svShowToken) return;
@@ -724,9 +733,9 @@ function renderCarousel(region) {
           return;
         }
 
-        // If the metadata pre-check resolved as non-OK (ZERO_RESULTS, INVALID_REQUEST, etc.) during debounce,
+        // If the metadata pre-check resolved as genuinely dead during debounce,
         // use coordinates directly so the iframe never even loads the broken pano!
-        var isDead = hasPano && hasCoords && _panoHealthCache.has(rawSv.pano) && (_panoHealthCache.get(rawSv.pano) !== 'OK');
+        var isDead = hasPano && hasCoords && _panoHealthCache.has(rawSv.pano) && _isDeadPanoStatus(_panoHealthCache.get(rawSv.pano));
         var effectiveSv = isDead ? Object.assign({}, rawSv, { pano: null }) : sv;
 
         var url = buildStreetViewUrl(effectiveSv, apiKey);
