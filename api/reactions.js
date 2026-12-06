@@ -25,12 +25,8 @@ function parseUserState(rows) {
   return { userReactions: userReactions };
 }
 
-// 六项 reaction 的规范列表 —— 与 parseCounts 的键、GEOGUIDE_REACTIONS（public/js/utils.js）、
-// user-submissions.js 的 REACTION_COUNT_TYPES 是同一组值。收藏列表（D6）的 six-count
-// 标量子查询也由它生成，绝不另抄一份。
 var REACTION_TYPES = ['goat', 'heart', 'useful', 'useless', 'wrong', 'error'];
 
-// 收藏列表用的 `<type>_count` 标量子查询片段 —— 每个 type 一段，逗号分隔（无尾逗号）。
 function favoriteCountSubqueries() {
   return REACTION_TYPES.map(function(t) {
     return "(SELECT COUNT(*) FROM reactions r WHERE r.region_id = s.id AND r.type = '" + t + "') AS " + t + "_count";
@@ -64,20 +60,12 @@ module.exports = async function handler(req, res) {
     if (req.method === 'GET') {
       // Top regions for the homepage carousel.
       //
-      // 入场券从「useful >= 2」放宽到「goat / heart / useful 任一 >= 2」
-      //（用户决定，2026-10-04）。原口径把「最有用的 meta」等同于「点赞最多的 meta」，
-      // 而 goat（特别出彩）与 heart（感谢分享）同样是正向信号，够格上首页。
-      // useless / wrong / error 三项永远不参与 —— 它们是「不够好」，不是「好」。
       if (req.query && req.query.action === 'top') {
-        // 三个计数列与 HAVING、ORDER BY 全部由这一个数组生成 —— 抄第二份就会有
-        // 一处漏改（列名对不上时报的是「no such column」，那时才发现）。
         var TOP_TYPES = ['goat', 'heart', 'useful'];
         var TOP_MIN = 2;
         var topCountExpr = function(t) {
           return "SUM(CASE WHEN r.type = '" + t + "' THEN 1 ELSE 0 END)";
         };
-        // HAVING 里重复写聚合表达式、不吃结果别名：SQLite 对 HAVING 里的别名解析
-        // 依版本而异，ORDER BY 用别名才是明确支持的。多打一遍换掉一个不确定行为。
         var topHaving = TOP_TYPES.map(function(t) {
           return topCountExpr(t) + ' >= ' + TOP_MIN;
         }).join(' OR ');
@@ -89,7 +77,6 @@ module.exports = async function handler(req, res) {
           " AND s.status = 'approved' AND s.is_deleted = 0 AND s.is_hidden = 0" +
           " GROUP BY r.region_id" +
           " HAVING " + topHaving +
-          // 排序按三项之和：任一维度上受欢迎都能往前排，与「任一达标即可入场」同口径。
           " ORDER BY (" + TOP_TYPES.map(function(t) { return t + '_count'; }).join(' + ') + ") DESC" +
           " LIMIT 8",
           []
@@ -99,7 +86,6 @@ module.exports = async function handler(req, res) {
             region_id: row[0].value,
             name: row[1].value,
             country_id: row[2].value,
-            // 列序跟着 TOP_TYPES：第 3 列起依次是 goat/heart/useful 的计数。
             goat_count: Number(row[3].value) || 0,
             heart_count: Number(row[4].value) || 0,
             useful_count: Number(row[5].value) || 0

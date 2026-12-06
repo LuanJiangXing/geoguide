@@ -1265,8 +1265,6 @@
     }
 
     function favoritesEmptyHTML() {
-      // 指向首页而不是 /explore：/explore 没有 country 参数时会兜底到南非
-      // （app.js 的 '' || 'south-africa'），从首页挑国家再进地图才是对的入口。
       return '<div style="color:var(--ink-faded);font-size:13px;grid-column:1/-1;">No favorites yet — open a region on the <a href="/" style="color:var(--soil-dark);">map</a> and tap ☆ to save it.</div>';
     }
 
@@ -1636,7 +1634,6 @@
         head.appendChild(status);
         wrap.appendChild(head);
 
-        // 查看态：只读展示已保存的 overview + Edit 按钮
         var view = document.createElement('div');
         view.className = 'notes-item__view';
         var viewText = document.createElement('p');
@@ -1648,7 +1645,6 @@
         view.appendChild(editBtn);
         wrap.appendChild(view);
 
-        // 编辑态：textarea + Save/Cancel/Clear（初始隐藏）
         var editor = document.createElement('div');
         editor.className = 'notes-item__editor';
         editor.hidden = true;
@@ -1677,7 +1673,6 @@
         editor.appendChild(actions);
         wrap.appendChild(editor);
 
-        // 依据 n.note 刷新查看态显示，并回到查看态
         function refreshView() {
           if (n.note) {
             viewText.textContent = n.note;

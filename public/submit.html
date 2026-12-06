@@ -215,7 +215,6 @@
             </button>
           </div>
         </div>
-        <!-- 范围开关必须在**动手画之前**：选「整个国家/地区」会把左边画布收起、表单全页展开。 -->
         <div class="form-group">
           <label>Submission scope</label>
           <div class="scope-choice" role="radiogroup" aria-label="Submission scope">
@@ -414,7 +413,6 @@
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
     }).addTo(map);
 
-    // 底图切换（OSM ↔ Google 道路图）
     if (typeof window.initBasemapSwitcher === 'function') {
       window.initBasemapSwitcher(map, osmLayer);
     }
@@ -424,24 +422,13 @@
       drawCircleMarker: false, drawPolyline: true, drawRectangle: false,
       drawText: false, cutPolygon: false, rotateMode: false });
 
-    // 同类型连续绘制：画完一个线/多边形后保持该工具的绘制态，
-    // 使 Finish / Remove Last Vertex / Cancel 按钮在画完后继续显示（Marker 默认已如此）。
     map.pm.Draw.Line.setOptions({ continueDrawing: true });
     map.pm.Draw.Polygon.setOptions({ continueDrawing: true });
-
-    // 中间截断 + 撤销：绘制 Line 时点击线中间的某个点，删除该点之后的所有段，并从截断点继续绘制。
-    // Geoman 没有此接口（唯一删除是 _removeLastVertex，一次退最后一段）。
-    // 实现：复用 pm:vertexadded 事件 + _removeLastVertex 的内部写法，不改 Geoman 源码。
-    //   · 点击线中间 → 截断到最近顶点（或最近线段的起点）；点击中间顶点圆点同样截断。
-    //   · 点击首点仍为结束绘制（保持 Geoman 原手势）。
-    //   · 只对 Line 生效；Polygon/其它工具不受影响。
-    //   · 误点截断可撤销：Ctrl+Z / ⌘Z，或工具栏「↶ 撤销截断」按钮（_truncateUndo 栈，每个绘制会话独立）。
 
     function truncateUndoStack() {
       return map.pm.Draw.Line._truncateUndo || (map.pm.Draw.Line._truncateUndo = []);
     }
 
-    // 按当前撤销栈重建 Line 工具栏 action：有可撤销记录时插入「撤销截断」按钮
     function refreshLineActions() {
       if (!map.pm || !map.pm.Toolbar) return;
       var acts = ['finish', 'removeLastVertex', 'cancel'];
@@ -451,7 +438,6 @@
       try { map.pm.Toolbar.changeActionsOfControl('drawPolyline', acts); } catch (e) {}
     }
 
-    // 撤销最近一次截断：把删掉的顶点 marker 与坐标插回截断点（若截断后又画了新段，新段保留在尾部）
     function undoLastTruncate() {
       var draw = map.pm.Draw.Line;
       if (!draw || !draw.enabled || !draw.enabled()) return;
@@ -472,14 +458,12 @@
       refreshLineActions();
     }
 
-    // 截断后短暂提示可撤销
     function showTruncateToast() {
       if (window.GeoUI && typeof window.GeoUI.toast === 'function') {
         window.GeoUI.toast('Trimmed · Ctrl+Z or "Undo Trim" to restore', { id: 'truncate-toast', duration: 2500 });
       }
     }
 
-    // 统一截断：把线截到顶点 idx（保留 0..idx）。非中间顶点/线过短返回 false（交给默认行为：结束绘制）。
     function cutLineAt(draw, idx) {
       if (!draw || !draw.enabled || !draw.enabled()) return false;
       var markers = draw._markers;
@@ -494,19 +478,16 @@
       var removedInfo = info.slice(idx + 1);
       draw._layer.setLatLngs(newCoords);
       draw._layer._latlngInfo = info.slice(0, idx + 1);
-      // 记录撤销信息，刷新工具栏按钮，提示可撤销
       truncateUndoStack().push({ idx: idx, markers: removed, removedCoords: removedCoords, removedLatlngInfo: removedInfo });
       refreshLineActions();
       showTruncateToast();
-      clearTrimHover();   // 清掉可能残留的"将被删除"高亮（截断后鼠标仍在线上，下次 mousemove 会重新判定）
-      // 虚线回到新末点、tooltip 更新、触发 pm:change
+      clearTrimHover();
       draw._syncHintLine();
       draw._setTooltipText();
       draw._change(newCoords);
       return true;
     }
 
-    // 点到线段的像素距离（投影平面，用于找用户点击处所在的线段）
     function distPointSeg(p, a, b) {
       var dx = b.x - a.x, dy = b.y - a.y;
       var len2 = dx * dx + dy * dy;
@@ -519,14 +500,11 @@
       return Math.sqrt((p.x - qx) * (p.x - qx) + (p.y - qy) * (p.y - qy));
     }
 
-    // 命中判定放大：给截断一个像素容差，避免"点不到"（线本身只有 3px 描边可点，顶点圆点只有 14px）。
-    // 顶点附近 TRIM_TOL px 内按顶点截断（minV <= minD 表示点击更接近顶点）；否则线上 TRIM_TOL px 内按最近线段起点截断。
-    // 首点/末点/首段/不足 3 点 → 返回 null，不拦截，走 Geoman 默认行为（结束绘制 / 加顶点）。
-    var TRIM_TOL = 16;   // px，命中半径
+    var TRIM_TOL = 16;
     function hitTestTrim(draw, latlng) {
       var coords = draw._layer.getLatLngs();
       var n = coords.length;
-      if (n < 3) return null;   // 少于 3 个点没有中间截断点
+      if (n < 3) return null;
       var z = draw._map.getZoom();
       var p = draw._map.project(latlng, z);
       var bestV = -1, minV = Infinity;
@@ -541,23 +519,19 @@
       }
       var tol = TRIM_TOL;
       if (minV <= minD) {
-        // 命中判定优先顶点：只有中间顶点可截断
         if (minV <= tol && bestV > 0 && bestV < n - 1) return { idx: bestV, type: 'vertex' };
         return null;
       }
-      // 否则按最近线段：只有非首段可截断（首段起点=首点）
       if (minD <= tol && bestSeg > 0) return { idx: bestSeg, type: 'segment' };
       return null;
     }
 
-    // —— 命中放大 + 悬浮反馈：透明加宽命中层 + 红色"将被删除"尾部 ——
-    var trimHitPath = null;   // 覆盖工作线的透明加宽命中层（仅 Line 绘制态存在）
-    var trimTail = null;      // 悬停时的红色虚线尾部高亮（将被删除的部分）
+    var trimHitPath = null;
+    var trimTail = null;
     function setTrimCursor(on) {
       var c = map.getContainer();
       if (c) { c.style.cursor = on ? 'pointer' : ''; }
     }
-    // 悬浮提示 tooltip：悬停可截断位置 → "✂ Click to trim"；移开恢复 Geoman 默认（"Click any existing marker to finish" 等）
     var TRIM_TOOLTIP = '✂ Click to trim';
     function setTrimTooltip(txt) {
       var draw = map.pm.Draw.Line;
@@ -578,9 +552,6 @@
     }
     function syncTrimHitPath(coords) {
       if (!trimHitPath) {
-        // 白色 24px 描边、几乎透明 → "点击线上"的有效范围从 3px 放大到 ±12px。
-        // 注意：不要设 bubblingMouseEvents:false —— 非截断点击（首段/首点附近/2点线段的"加顶点"）
-        // 需要照常冒泡到 map 走 Geoman 默认行为；截断时靠点击处理里的 L.DomEvent.stop(ce) 阻止。
         trimHitPath = L.polyline(coords || [], {
           stroke: true, color: '#fff', weight: 24, opacity: 0.01,
           interactive: true
@@ -607,31 +578,21 @@
       clearTrimHover();
     }
 
-    // --- 自动解析预填国家 ----------------------------------------------------
-    // 当玩家放置 Marker、Line 的首个顶点、或 Polygon 的首个顶点时，解析经纬度所属国家：
-    //   1. 若玩家已选国家且与解析国家一致：不做任何事。
-    //   2. 若玩家已选国家但与解析国家不一致：弹出 prompt toast 询问是否要更改，但不自动改。
-    //   3. 若玩家尚未选择国家：自动预填该国家，并弹 toast 告知用户。
-    // 领土/细分特别支持：如 Hawaii 优先匹配独立区域条目 'hawaii'。
-
     function matchCountryFromGeoData(data, lat, lng, map) {
       if (!data || !data.countryCode) return null;
       var code = data.countryCode.toUpperCase();
       var sub = (data.principalSubdivision || '').toLowerCase();
 
-      // Hawaii 细分 / 经纬度特别支持
       if (code === 'US' && (sub === 'hawaii' || (lat >= 18 && lat <= 23 && lng >= -161 && lng <= -154))) {
         if (map['hawaii'] && map['hawaii'].active) return 'hawaii';
       }
 
-      // 按 flag (ISO2) 匹配活跃国家
       for (var id in map) {
         var c = map[id];
         if (!c.active) continue;
         if (c.flag && c.flag.toUpperCase() === code) return id;
       }
 
-      // 按 slug 别名或名称
       var slug = (data.countryName || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
       if (slug === 'turkiye' && map['turkey'] && map['turkey'].active) return 'turkey';
       if (map[slug] && map[slug].active) return slug;
@@ -650,7 +611,6 @@
       for (var id in map) {
         var c = map[id];
         if (!c.active || !c.bounds_sw || !c.bounds_ne) continue;
-        // 真实地理硬约束：东经 50°~125° 之间且北纬 < 50°，属于哈萨克斯坦、中亚、蒙古及中国西部，绝不能被俄罗斯包围盒误判
         if (id === 'russia' && lat < 50 && lng >= 50 && lng <= 125) continue;
         var sw = c.bounds_sw;
         var ne = c.bounds_ne;
@@ -674,7 +634,6 @@
         }
       }
       if (!candidates.length) return null;
-      // 候选重叠时选包围盒面积最小的（如 Hawaii 优于 United States）
       candidates.sort(function(a, b) { return a.area - b.area; });
       return candidates[0].id;
     }
@@ -697,10 +656,8 @@
           if (cb) cb({});
         });
     }
-    // 页面立即静默预热世界国家数据（不等待 2s，确保落点时数据已就绪）
     loadProposalCountries();
 
-    // --- 全球高精矢量多边形判定引擎 (Point-in-Polygon) ------------------------
     var _worldBoundariesData = null;
     function loadWorldBoundaries(cb) {
       if (_worldBoundariesData) {
@@ -734,7 +691,6 @@
     function findCountryFromPolygon(lat, lng, boundaries) {
       if (!boundaries || !boundaries.length) return null;
 
-      // Hawaii 细分 / 经纬度特别支持 (优先于美国本土)
       if (lat >= 18 && lat <= 23 && lng >= -161 && lng <= -154) {
         return { id: 'hawaii', name: 'Hawaii', code: 'us-hi' };
       }
@@ -742,10 +698,8 @@
       for (var i = 0; i < boundaries.length; i++) {
         var c = boundaries[i];
         var b = c.bbox;
-        // Stage 1: O(1) 包围盒快速粗筛 (排除 99% 的无关国家)
         if (lat < b[0] || lat > b[2] || lng < b[1] || lng > b[3]) continue;
 
-        // Stage 2: 射线法多边形判定 (自然处理多岛屿、飞地与内环洞)
         var insideCount = 0;
         for (var r = 0; r < c.rings.length; r++) {
           if (isPointInRing(lat, lng, c.rings[r])) insideCount++;
@@ -782,14 +736,10 @@
       var activeCid = matchCountryFromBounds(lat, lng, map);
       var worldMatch = matchWorldCountryFromBounds(lat, lng);
 
-      // 若活跃国家匹配（如南非、加拿大、夏威夷）
       if (activeCid) {
-        // 若活跃国家是巨型大国（如俄罗斯），而世界国家库匹配到了更具体的国家（如哈萨克斯坦、中国、蒙古等）
-        // 绝不允许大国巨型包围盒吞并邻国
         if (activeCid === 'russia' && worldMatch && worldMatch.id !== 'russia') {
           return { activeId: null, unsupported: worldMatch };
         }
-        // 若命中飞地/微型未收录国家（如南非境内的莱索托等），面积相差15倍以上，未收录国家胜出（进入提案流）
         if (worldMatch && (!map[worldMatch.id] || !map[worldMatch.id].active)) {
           var ac = map[activeCid];
           var activeArea = 999999;
@@ -803,7 +753,6 @@
         return { activeId: activeCid, unsupported: null };
       }
 
-      // 活跃国家未匹配
       if (worldMatch) {
         if (map[worldMatch.id] && map[worldMatch.id].active) {
           return { activeId: worldMatch.id, unsupported: null };
@@ -824,7 +773,6 @@
             return;
           }
           var cid = country.id;
-          // 若属于 GeoGuide 已收录且激活的国家 (如 south-africa, canada, hawaii, 等)
           if (map[cid] && map[cid].active) {
             callback(cid, null);
           } else if (cid === 'turkiye' && map['turkey'] && map['turkey'].active) {
@@ -832,25 +780,21 @@
           } else if (cid === 'turkey' && map['turkey'] && map['turkey'].active) {
             callback('turkey', null);
           } else {
-            // 属于未收录国家 (如哈萨克斯坦、中国、乌干达、博茨瓦纳) -> 引导提案
             callback(null, { name: country.name, code: country.code });
           }
         }
 
-        // 优先使用高精矢量多边形判定 (纯本地、<1ms、零网络依赖)
         if (_worldBoundariesData && _worldBoundariesData.length > 0) {
           var matched = findCountryFromPolygon(lat, lng, _worldBoundariesData);
           handleCountryResult(matched);
           return;
         }
 
-        // 若数据还在加载中，等待载入后即刻判定
         loadWorldBoundaries(function(data) {
           if (data && data.length > 0) {
             var m = findCountryFromPolygon(lat, lng, data);
             handleCountryResult(m);
           } else {
-            // 极端兜底 (如静态文件加载失败时，走既有包围盒 matchOffline)
             var res = matchOffline(lat, lng, map);
             if (res.activeId && map[res.activeId] && map[res.activeId].active) {
               callback(res.activeId, null);
@@ -955,7 +899,6 @@
       });
     }
 
-    // 监听国家下拉框手动改动，及时收起 prompt toast 并同步搜索框显示
     var countrySelectEl = document.getElementById('region-country');
     if (countrySelectEl) {
       countrySelectEl.addEventListener('change', function() {
@@ -966,7 +909,6 @@
 
     map.on('pm:drawstart', function(e) {
       if (!e) return;
-      // Line 与 Polygon：在第一个顶点放置时解析国家，后续顶点不重复触发
       if (e.workingLayer && (e.shape === 'Line' || e.shape === 'Polygon')) {
         var isFirstVertex = true;
         e.workingLayer.on('pm:vertexadded', function(ve) {
@@ -978,29 +920,25 @@
         });
       }
       if (e.shape !== 'Line') return;
-      map.pm.Draw.Line._truncateUndo = [];   // 每个绘制会话独立的撤销栈
-      cleanupTrimUI();                       // 清理上一个会话残留的命中层/高亮
+      map.pm.Draw.Line._truncateUndo = [];
+      cleanupTrimUI();
       refreshLineActions();
       var wl = e.workingLayer;
       if (!wl || !wl.on) return;
-      // 把正在画的实线提到虚线(hintline)之上，让点击命中实线而非被虚线拦截
       try { if (wl.bringToFront) { wl.bringToFront(); } } catch (err) {}
 
-      // 工作线坐标变化（加顶点/截断/撤销）时同步透明命中层
       wl.on('pm:change', function() {
         syncTrimHitPath(wl.getLatLngs ? wl.getLatLngs() : []);
       });
 
-      // 透明加宽命中层：把"点击线上"的有效命中范围从 3px 放大到 ±12px，并承载悬浮反馈
       syncTrimHitPath(wl.getLatLngs ? wl.getLatLngs() : []);
 
-      // —— 命中层事件：悬浮高亮 + 点击截断（真正接住绝大多数点击的层）——
       trimHitPath.on('mousemove', function(me) {
         var draw = map.pm.Draw.Line;
         if (!draw || !draw.enabled || !draw.enabled() || !me || !me.latlng) { clearTrimHover(); return; }
         var hit = hitTestTrim(draw, me.latlng);
         if (hit) {
-          showTrimTail(draw._layer.getLatLngs().slice(hit.idx + 1));  // 截断点之后的整段 → 红色虚线
+          showTrimTail(draw._layer.getLatLngs().slice(hit.idx + 1));
           setTrimCursor(true);
           setTrimTooltip(TRIM_TOOLTIP);
         } else {
@@ -1013,51 +951,38 @@
         if (!draw || !draw.enabled || !draw.enabled() || !ce || !ce.latlng) return;
         var hit = hitTestTrim(draw, ce.latlng);
         if (hit && cutLineAt(draw, hit.idx)) {
-          // 阻止事件传给 map，避免 _createVertex 在同位置加顶点/结束绘制
           L.DomEvent.stop(ce);
         }
-        // 未命中/截断失败 → 不拦截，走 Geoman 默认行为
       });
 
-      // 点击实线上的任意点 → 截断到最近顶点/线段起点（命中层失效时的兜底）
       wl.on('click', function(ce) {
         var draw = map.pm.Draw.Line;
         if (!draw || !draw.enabled || !draw.enabled() || !ce || !ce.latlng) return;
         var hit = hitTestTrim(draw, ce.latlng);
         if (hit && cutLineAt(draw, hit.idx)) {
-          // 截断成功：阻止事件传给 map，避免 _createVertex 在同位置加顶点/结束绘制。
-          // 注意必须传 Leaflet 事件(ce)而不是 ce.originalEvent：stopPropagation 只在
-          // 收到带 .originalEvent 的 Leaflet 事件时才置 originalEvent._stopped，
-          // 传 DOM 事件只调 DOM 的 stopPropagation，_fireDOMEvent 的 _stopped 检查不生效。
           L.DomEvent.stop(ce);
         }
-        // 截断失败（点击首/末点附近）→ 不拦截，走 Geoman 默认行为
       });
 
       wl.on('pm:vertexadded', function(ve) {
         var marker = ve.marker;
         if (!marker || !marker.on) return;
-        // 阻止点击冒泡到 map（否则 map 的 click 会在同位置再加一个顶点）
         marker.options.bubblingMouseEvents = false;
-        // 去掉 Geoman 给顶点绑的 click→_finishShape（点任意顶点=结束），换成我们的判定
         marker.off('click');
         marker.on('click', function() {
           var draw = map.pm.Draw.Line;
           if (!draw || !draw.enabled || !draw.enabled()) return;
           if (!cutLineAt(draw, draw._markers.indexOf(marker))) {
-            // 首点 / 末点 / 不足 3 个点（没有中间顶点）→ 保持原行为：结束绘制
             draw._finishShape();
           }
         });
       });
     });
 
-    // Line 绘制会话结束（Finish / Cancel / 切换工具）→ 清理命中层与悬浮高亮
     map.on('pm:drawend', function(e) {
       cleanupTrimUI();
     });
 
-    // Ctrl+Z / ⌘Z 撤销最近一次截断（仅在绘制态且有撤销记录时；输入框内不拦截）
     document.addEventListener('keydown', function(ev) {
       if (!(ev.ctrlKey || ev.metaKey) || (ev.key !== 'z' && ev.key !== 'Z')) return;
       var t = ev.target;
@@ -1096,8 +1021,6 @@
       // 5. Refresh sidebar
       renderShapeList();
 
-      // 6. 删除后无需强制重进绘制模式（continueDrawing 会在同工具绘制时保持）；
-      //    不得用无参 map.pm.enableDraw()——它默认切到 Polygon，会把工具栏按钮劫持到多边形。
     }
 
     map.on('pm:create', function(e) {
@@ -1117,7 +1040,6 @@
 
       renderShapeList();
 
-      // Marker 单点放置触发自动解析预填国家
       if (e.shape === 'Marker' && layer && layer.getLatLng) {
         handleFirstPointCountry(layer.getLatLng());
       }
@@ -1471,8 +1393,6 @@
       };
     })();
 
-    // ---- 提交范围（region / country）----------------------------------------------------
-    // 进页时按初始范围加载对应布局偏好；页内切换保持当前视图不动（零跳动），**drawnLayers 一个都不删**。
     function setScope(mode, useSavedLayoutPref) {
       currentScope = (mode === 'country') ? 'country' : 'region';
       var isCountry = currentScope === 'country';
@@ -1501,7 +1421,7 @@
       } else {
         submitLayoutApi.syncScopeOnly(currentScope);
       }
-      renderShapeList();   // 认 currentScope，country 下把自己也藏掉
+      renderShapeList();
     }
 
     // Clear initial no-transition class after first frame so subsequent layout toggles animate smoothly
@@ -1662,8 +1582,6 @@
       var batchBtn = document.getElementById('batch-arrow-btn');
       if (!container || !itemsDiv) return;
 
-      // country 范围下不显示形状列表 —— 那些形状不会被提交，列出来只会误导。
-      // 用内联 display 而不是 CSS：这里每次都重设，样式表压不过内联。
       container.style.display = (drawnLayers.length > 0 && currentScope !== 'country') ? 'block' : 'none';
       countSpan.textContent = drawnLayers.length;
       itemsDiv.innerHTML = '';
@@ -1763,9 +1681,6 @@
       });
 
       // Manage draw control state
-      // 关键：不要用无参 map.pm.enableDraw()（Geoman 默认 shape = 'Polygon'，
-      // 会在每次画完形状后把工具栏劫持成 polygon 按钮）。达到上限时仅退出绘制态；
-      // 未达上限时让 continueDrawing 保持当前工具的按钮即可。
       if (drawnLayers.length >= MAX_SHAPES) {
         map.pm.disableDraw();
       }
@@ -2404,8 +2319,6 @@
         if (!key || seen[key]) return;
         seen[key] = true;
 
-        // 保守策略：如果该 tag 在多个分类中出现（例如 black 同时在 Car 和 Soil 出现），
-        // 存在跨分类歧义，绝不自动帮填！
         var cats = Object.keys(catCounts[key] || {});
         if (cats.length > 1) return;
 
@@ -2508,7 +2421,6 @@
       if (!nameInput || !_tagIndex || !_tagIndex.length) return;
       var title = (nameInput.value || '').trim();
 
-      // 1. 同步 _userDeselectedTags：如果标题中已经不再包含该词，解除主动取消记忆
       Object.keys(_userDeselectedTags).forEach(function(lowerKey) {
         var entry = _tagIndex.find(function(item) { return item.lowerName === lowerKey; });
         if (entry && !entry.regex.test(title)) {
@@ -2516,7 +2428,6 @@
         }
       });
 
-      // 2. 检测此前由标题匹配添加的标签，是否在当前标题中被用户删除了
       var candidatesToRemove = [];
       Object.keys(_titleMatchedTags).forEach(function(lowerKey) {
         var entry = _tagIndex.find(function(item) { return item.lowerName === lowerKey; });
@@ -2549,7 +2460,6 @@
             showTagToast('Removed tag' + (removedNames.length > 1 ? 's: ' : ': ') + removedNames.join(', '));
           }
         }, function() {
-          // Keep: 保留在 selectedTags 中
         });
       }
 
@@ -2557,11 +2467,9 @@
         return;
       }
 
-      // 3. 扫描当前标题中包含的标签
       var newlyAdded = [];
       _tagIndex.forEach(function(item) {
         if (item.regex.test(title)) {
-          // 如果当前该标签的删除询问 toast 正在显示，但用户又把词打回来了，关闭询问 toast
           if (typeof hideTagPromptToast === 'function') {
             var promptEl = document.getElementById('tag-prompt-toast');
             if (promptEl && promptEl.classList.contains('toast--visible')) {
@@ -2572,7 +2480,6 @@
             }
           }
 
-          // 若用户此前手动移除了该标签且词仍在标题中，不强行反弹
           if (_userDeselectedTags[item.lowerName]) return;
 
           var scopedKey = item.category ? (item.category + ':' + item.name) : item.name;
@@ -2581,7 +2488,6 @@
             _titleMatchedTags[item.lowerName] = item;
             newlyAdded.push(item.name);
 
-            // 若此标签为子标签，按既有规范自动将其父标签也加入 selectedTags
             if (window._categoriesData) {
               window._categoriesData.forEach(function(cat) {
                 if (cat.name === item.category && cat.tags) {
@@ -2598,7 +2504,6 @@
               });
             }
           } else {
-            // 已经在 selectedTags 中；若此前未记录且词在标题中，记入 _titleMatchedTags 以便后续检测删除
             if (!_userDeselectedTags[item.lowerName] && !_titleMatchedTags[item.lowerName]) {
               _titleMatchedTags[item.lowerName] = item;
             }
@@ -2617,7 +2522,6 @@
       }
     }
 
-    // 绑定标题输入框事件（防抖 input、立即 blur、paste）
     var titleEl = document.getElementById('region-name');
     if (titleEl) {
       titleEl.addEventListener('input', function() {
@@ -3095,12 +2999,6 @@
     })();
 
     // ----- Optional source attribution (plonkit / rmrg / geohints / other) -----
-    // 规则表 SOURCE_RULES 来自 js/utils.js，与服务端 api/_lib/source.js 逐字相同
-    //（由 scripts/test-source-rules-parity.js 机器校验）。这里只做 UX：即时反馈 +
-    // 挡住手滑；真正的安全边界在服务端（normalizeSource 会重新校验并归一）。
-    // example 同时用作输入框的 placeholder 和校验失败时的示例。
-    // 前三条是**逐字照搬**需求里给的通配形式（`https://www.plonkit.net/*/*` 等），
-    // 不要"好心"换成某个看起来更像真的具体页面 —— 那些是编的。
     var SOURCE_PICKER = {
       plonkit:  { label: 'Plonk It', example: 'https://www.plonkit.net/*/*' },
       rmrg:     { label: 'RMRG',     example: 'https://rmrg.me/*' },
@@ -3110,7 +3008,7 @@
       discord:  { label: 'Discord',  example: 'https://discord.com/channels/.../.../...' },
       other:    { label: 'Source',   example: 'https://example.com/*' }
     };
-    var MAX_SOURCE_URL_LENGTH = 300; // 与 api/_lib/source.js 的 MAX_SOURCE_URL_LENGTH 一致
+    var MAX_SOURCE_URL_LENGTH = 300;
 
     function getSelectedSourceType() {
       var chip = document.querySelector('#source-chips .source-chip[aria-pressed="true"]');
@@ -3127,7 +3025,6 @@
       if (!url) return 'Paste the ' + meta.label + ' link, or click the chip again to deselect.';
       if (url.length > MAX_SOURCE_URL_LENGTH) return 'Source link is too long (max ' + MAX_SOURCE_URL_LENGTH + ' characters).';
       if (/^http:\/\//i.test(url)) return 'Source link must start with https://.';
-      // 前后端同一套规则，只判域名 + 路径非空，不判路径内容
       if (!SOURCE_RULES[type] || !SOURCE_RULES[type].test(url)) {
         if (isBareHttpsRoot(url)) {
           return 'Please link to a specific page, not just a homepage. Example: ' + meta.example;
@@ -3217,8 +3114,6 @@
       return !err;
     }
 
-    // 把选择器重置/回填到 (type, url)。历史 geohints 编辑时平滑落到 other 保留原链接。
-    // URL 输入框常驻不隐藏（0px 跳动）；点击 chip 切 placeholder，再点取消选中并清空。
     function applySource(type, url) {
       if (type === 'geohints') type = 'other';
       var known = !!(type && SOURCE_PICKER[type]);
@@ -3246,7 +3141,6 @@
           e.preventDefault();
         });
         chip.addEventListener('click', function() {
-          // 再点同一个 chip = 取消选中并清空输入框（输入框本身保持常驻，页面不跳动）
           if (chip.getAttribute('aria-pressed') === 'true') {
             applySource('', '');
             if (input && document.activeElement === input) input.blur();
@@ -3379,12 +3273,10 @@
         return;
       }
       // Source is optional, but a filled-in source must be valid — a source that
-      // does not pass blocks submission ("否则不给过").
       if (!validateSourceInput()) {
         showSubmitAlert('Invalid Source Link', 'Please fix the source link, or click the chip again to remove the source.');
         return;
       }
-      // 国家范围不需要几何。region 范围这一支**一个字都没动**：不画照样拦，文案照旧。
       if (currentScope !== 'country' && drawnLayers.length === 0) {
         showSubmitAlert('Missing Map Shape', 'Please draw at least one polygon or line on the map.');
         return;
@@ -3445,12 +3337,9 @@
         return geom;
       });
 
-      // 国家范围条目**不携带几何**。用户先前画的东西仍然留在画布上（切回 region 就回来），
-      // 但不参与这次提交 —— 用规范空数组 '[]'，与服务端 normalizeGeometries 的产出同形。
       var submitGeojson = currentScope === 'country' ? [] : geometries;
 
       // Storage gate: reject submissions over the total point budget.
-      // 用 submitGeojson 而不是 geometries：国家范围下画布上残留的形状不该把提交卡住。
       if (totalPoints(submitGeojson) > MAX_POINTS) {
         btn.disabled = false;
         btn.textContent = btn.dataset.editId ? 'Resubmit' : 'Submit';
@@ -3482,7 +3371,6 @@
           if (editStatus === 'pending') {
             // PATCH existing pending submission directly
             method = 'PATCH';
-            // PATCH 不发 scope —— 服务端不接受改写它（创建后不可变），发了也只是被忽略。
             body = { id: editId, name: name, description: desc, detailed_description: detailDesc, country_id: countryId, tags: tags, proposed_tags: proposedTags, source_type: sourceType, source_url: sourceUrl, geojson: submitGeojson, streetview: streetviewArr, link: linkArr };
           } else {
             // Create draft row for approved/rejected submissions
@@ -3716,8 +3604,6 @@
             document.getElementById('region-country').value = existing.country_id || 'south-africa';
             if (typeof window._syncCountryCombo === 'function') window._syncCountryCombo(existing.country_id || 'south-africa');
 
-            // 范围**创建后不可变** → 编辑态只读展示：radio 禁用，服务端也会拒收 PATCH 里的 scope。
-            // 不清空任何已画的形状 —— 切模式那套隐藏逻辑在这里同样适用（国家范围本来就没几何）。
             setScope(existing.scope === 'country' ? 'country' : 'region');
             var scopeInput = document.querySelector('.scope-choice__opt input[value="' + currentScope + '"]');
             if (scopeInput) scopeInput.checked = true;

@@ -166,8 +166,6 @@
     <div id="tag-manager" hidden>
       <div class="tag-manager">
         <section class="tag-manager__section">
-          <!-- reload 与标题同行、贴最右(形状对齐 users/audit/notes/countries/analytics 五个面板)。
-               本面板没有 h2 标题，所以借第一个 section 的 h3 当标题行。 -->
           <div class="tag-manager__heading">
             <h3>Create Category</h3>
             <button type="button" id="tags-reload-btn" class="review-reload-btn"
@@ -306,8 +304,6 @@
     // Lazy-load a script on demand — avoids blocking page load with libraries
     // the user may never need (e.g. Chart.js only on the Analytics tab).
     var _scriptCache = {};
-    // 懒加载的第三方库。URL 只写一处：调用点分散在预加载和各 loader 里，抄第二遍就是下一个
-    // 会漂移的同步点（本仓库已有 SOURCE_RULES 与 OSM 瓦片 URL 两处前车之鉴）。
     var CHART_JS_SRC = 'https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js';
     function _loadScript(src) {
       if (_scriptCache[src]) return _scriptCache[src];
@@ -319,9 +315,6 @@
         document.head.appendChild(s);
       });
       _scriptCache[src] = p;
-      // ⚠️ 失败必须从缓存里摘掉。留着的话，一次 CDN 抖动就把这个 URL 在这张页面上**永久钉死**：
-      // 之后每次 _loadScript 都拿到同一个已拒绝的 promise，既不重新请求也不报错。症状是
-      // 懒加载的库没到位就再也修不回来 —— 连 Reload 按钮点了都毫无反应，只能整页刷新。
       p.catch(function() { delete _scriptCache[src]; });
       return p;
     }
@@ -330,32 +323,14 @@
     // Show password gate immediately — don't wait for /api/auth?action=me
     document.getElementById('review-password-gate').hidden = false;
 
-    // ── 数据缓存 ──────────────────────────────────────────────────────────────
-    // 每个模块的数据按 key 常驻在这里：命中就渲染、不再回网络，只有 invalidate() 会移除条目。
-    // 以前这里是 `_preload` —— 一次性 handoff（读到就 delete），所以同一个标签页第二次点开
-    // 必然重新请求，且切走再切回会重跑一次 `innerHTML = 'Loading...'`。
     var _cache = {};   // key -> { promise: Promise, data: any }
-    var _shown = {};   // viewId -> 此刻**真正渲染在那个容器里**的 key
+    var _shown = {};
 
-    // _shown 记的是「容器里装着谁」，不是「谁渲染过」。这个区别是必须的：
-    // submissions 的六个筛选组合（pending|all、approved|all、pending|japan……）共用同一个
-    // #review-list。若按「渲染过」记，切到 Approved 再切回 Pending 时，守卫会以为 pending
-    // 已经渲染过而整个跳过 —— 容器里装的却还是 Approved 的内容，用户看到的是错的列表。
-    // 同理：analytics 的各 range 共用一个面板。
-
-    // flagged 徽章的一格（图标 + 计数）。图标从 utils.js 的 GEOGUIDE_REACTIONS 取
-    // （reactionIconSrc 是唯一出口）—— **不要在这里硬编码 emoji**：本次把系统 emoji
-    // 换成 Twemoji SVG 后，硬编码的那份必然漂移（R3）。
-    // 三个 type 与后端 flagged SQL 的 IN ('useless','wrong','error') 对齐（api/review.js:42）；
-    // 阈值 5 / 5 / 1 是第二份硬编码，在 api/review.js:48，**本次不动**。
     function flaggedBadgePart(key, count) {
       var src = reactionIconSrc(key);
       var icon = src
         ? '<img class="review-item__flagged-icon" src="' + src + '" alt="" aria-hidden="true">'
         : '';
-      // 图标是装饰（alt=""），数字单独一个 "7" 对读屏器没有含义 —— 换成 Twemoji 之后，
-      // 原本 emoji 字符自带的含义（"thumbs down"）没了。所以要像 buildReactionCounts
-      // 那样给整格补 role="img" + aria-label：**装饰性图标必须配一个文字替代**。
       var meta = null;
       for (var i = 0; i < GEOGUIDE_REACTIONS.length; i++) {
         if (GEOGUIDE_REACTIONS[i].key === key) { meta = GEOGUIDE_REACTIONS[i]; break; }
@@ -365,7 +340,6 @@
         + icon + count + '</span>';
     }
 
-    // cache 与 _shown 必须同生共死：只清 cache 不清 _shown，下次点进去会既不请求也不渲染。
     function invalidate(key) {
       delete _cache[key];
       Object.keys(_shown).forEach(function(v) {
@@ -377,20 +351,13 @@
       });
     }
 
-    // 401 的处置权在各 loader 手里（submissions 整页刷新、users/audit 就地显示 Access denied），
-    // 解析器只把它标成 unauthorized，**并带上来源**。
     //
-    // 这个来源标记不是装饰：预加载发生在密码门之前，那时的 401 只说明「还没授权」，不代表会话
-    // 过期；而预加载的 promise 会与解锁后的第一次加载**共享同一个对象**，解析器早已在 preload
-    // 语义下跑完。所以解锁瞬间那个 rejection 到达 loader 的 catch 时，必须还能看出它来自预加载，
-    // 否则会把正常的一次预加载失败误判成会话失效而整页刷新。
     function unauthorizedError(opts) {
       var e = new Error('unauthorized');
       e.preload = !!(opts && opts.preload);
       return e;
     }
 
-    // 各 loader 的 catch 用它判断「该不该当作会话过期处理」。
     function isSessionExpired(e) {
       return !!e && e.message === 'unauthorized' && !e.preload;
     }
@@ -401,7 +368,6 @@
       return r.json();
     }
 
-    // submissions 专用：多一层 step 错误文案（搬自 loadSubmissions 原来的取数链）。
     function parseReviewList(r, opts) {
       if (r.status === 401) throw unauthorizedError(opts);
       if (!r.ok) {
@@ -415,9 +381,6 @@
       return r.json();
     }
 
-    // 命中缓存直接返回；未命中才发请求，并把结果写回 —— 所以第三次点击同样免网络。
-    //   parse(r, opts) 负责检查 HTTP 状态并整形数据，抛错即视为失败
-    //   opts.noStore   带 cache:'no-store'（submissions 原有行为）
     function fetchOnce(key, url, parse, opts) {
       var entry = _cache[key];
       if (entry) return entry.promise;
@@ -427,30 +390,18 @@
         .then(function(r) { return parse(r, opts); })
         .then(function(data) { entry.data = data; return data; })
         .catch(function(e) {
-          // 失败绝不能留在缓存里：一次网络抖动被记住之后，用户再点也不会重试。
           invalidate(key);
           throw e;
         });
       return entry.promise;
     }
 
-    // 声明「这个容器现在装的就是这个 key」，下次带 reuse 切回来就不重跑渲染（否则仍会闪 Loading）。
     function markShown(viewId, key) { _shown[viewId] = key; }
 
-    // 通过/拒绝成功后：把条目从当前筛选的缓存里摘掉，再用改过的缓存重渲染。
-    // 全程零网络、不出现 Loading —— 这就是「审批后沿用之前的」的落点。
     //
-    // 「摘掉」是对的语义：当前筛选是 pending，通过之后它不再是 pending，本来就不该留在列表里。
     //
-    // 失效范围（用户定的）：只作废 submissions 自己的其它筛选页，它们下次点进去时重拉一次 ——
-    // 否则切到 Approved 会看不到刚批的条目。其余模块（users / audit / analytics / notes /
-    // countries）不会被审批影响，继续吃缓存。tags 也**不**作废：通过标签提案理论上会让它
-    // 多出几条 tag，用户明确表示不管，需要时自己点 Reload。
     function dropFromSubmissionsCache(ids) {
       var dataKey = submissionsDataKey(currentStatus);
-      // 一律按字符串比。批量路径的 id 来自 Object.keys(batchSelected) —— 对象键永远是字符串
-      // （"1"），而 API 回来的 s.id 是数字（1）。直接 indexOf 比会**一条都匹配不上**，
-      // 摘除静默失效：批量通过后列表原样不动，看起来像按钮坏了。
       var drop = {};
       ids.forEach(function(id) { drop[String(id)] = true; });
       var entry = _cache[dataKey];
@@ -462,21 +413,12 @@
       Object.keys(_cache).forEach(function(k) {
         if (k.indexOf('submissions|') === 0 && k !== dataKey) invalidate(k);
       });
-      // 缓存是就地改的、不是重新取的 —— 必须把「已渲染」标记清掉放行守卫，
-      // 否则 loadSubmissions 会认为没事可做，摘除的效果永远不上屏。
       delete _shown['submissions'];
       return loadSubmissions(currentStatus, currentCountry, { reuse: true });
     }
 
-    // 每个 loader 的第一句。返回 true 表示「已渲染过，本次什么都不用做」。
     //
-    // 语义是**反**的：不带 opts 就当「数据可能已经变了」——先失效再取，也就是改动前的行为。
-    // 只有导航类调用（切标签页、切筛选）才传 { reuse: true }，那条路上命中已渲染的缓存就整个
-    // 跳过，不发请求也不重排 DOM。
     //
-    // 之所以反过来，是因为「改完之后重新加载」的调用点有四十来个（建标签、改国家、调角色、
-    // 删笔记……），它们全都靠重取才能看见刚改的东西。默认改成 reuse 的话，这四十处会集体
-    // 静默失效——守卫让它们什么都不做，就算不守卫，fetchOnce 也只会把旧缓存端回去。
     function skipIfCached(viewId, key, opts, dataKey) {
       if (opts && opts.reuse) return _shown[viewId] === key;
       invalidate(dataKey || key);
@@ -484,7 +426,6 @@
       return false;
     }
 
-    // submissions 的视图键（status × country）与数据键（按 status 全量缓存，切换具体国家客户端即时过滤）
     function submissionsKey(status, country) {
       return 'submissions|' + status + '|' + (country || 'all');
     }
@@ -492,16 +433,11 @@
       return 'submissions|' + status + '|all';
     }
 
-    // Leaflet 全页只加载一次，且**保留 promise**：小地图的绘制必须等它就绪，不能撞运气。
-    // 见 mapObserver 那段的长注释。
     function ensureLeaflet() {
       return _loadScript('https://unpkg.com/leaflet@1.9.4/dist/leaflet.js').catch(function() {});
     }
 
     // Preload everything needed after unlock while user types password.
-    // 键与各 loader 完全一致（所以解锁后第一次点击直接命中），且走的是同一套解析路径 ——
-    // 旧写法这里只 .then(r => r.json())，与 loadSubmissions 的 step 错误解析本就不一致。
-    // 失败的条目会被 fetchOnce 就地删掉，解锁后的第一次加载会重新请求，不需要额外的 catch。
     ensureLeaflet();
     if (typeof window._loadCountryCatalog === 'function') window._loadCountryCatalog();
     fetchOnce('submissions|pending|all', '/api/review?status=pending', parseReviewList, { preload: true })
@@ -540,7 +476,6 @@
             document.getElementById('review-password-gate').hidden = true;
             document.getElementById('review-main').hidden = false;
             renderCountryTabs();
-            // reuse：把解锁前发起的预加载接上。用默认语义会先失效掉它，等于白预加载。
             loadSubmissions('pending', 'all', { reuse: true });
           })
           .catch(function(e) {
@@ -627,25 +562,16 @@
       }
     })();
 
-    // 模块 Reload 按钮的统一接线：先失效该模块的缓存，再按当前筛选重新加载。
-    // 失效必须显式做 —— loadX() 本身已经会在默认语义下失效，但那只覆盖它自己那一个 key；
-    // analytics 的各 range 是不同 key。
-    //   keys   字符串，或返回字符串数组的函数（analytics 的 key 取决于当前 range）
-    //   reload 实际加载函数，返回 promise 供 disableWhile 用
     function wireReload(btnId, keys, reload) {
       var btn = document.getElementById(btnId);
       if (!btn) return;
       btn.addEventListener('click', function() {
-        // 函数形态的 keys 返回的可能是**字符串**（单个 key）而非数组 —— 必须先 concat 再
-        // forEach，否则 "xxx".forEach 直接抛 TypeError，按钮点了毫无反应。
         var list = [].concat(typeof keys === 'function' ? keys() : keys);
         list.forEach(invalidate);
-        // null = 不换字（按钮只剩一个 ↻），只置灰
         disableWhile(btn, null, Promise.resolve(reload()));
       });
     }
 
-    // 某个模块当前的 key 快照，给 Reload 的失效清单用
     function currentAnalyticsKey() {
       return 'analytics|' + document.getElementById('analytics-range').value;
     }
@@ -805,8 +731,6 @@
     // Disable a button while a promise is in-flight, then restore it.
     // Returns the promise so callers can chain .then() / .catch().
     function disableWhile(btn, text, promise) {
-      // text 传 null = 不换字，只置灰。图标按钮（Reload、Edit、Delete 等）需要这个模式：
-      // 换字会把符号变成一行 "Loading…"，既破坏形态，加载完再换回来还会让按钮宽窄跳一下。
       var isHtml = btn && btn.querySelector && btn.querySelector('svg') !== null;
       var original = text == null ? null : (isHtml ? btn.innerHTML : btn.textContent);
       btn.disabled = true;
@@ -857,9 +781,6 @@
       document.getElementById('country-manager').hidden = (module !== 'countries');
       document.getElementById('analytics-panel').hidden = (module !== 'analytics');
       document.getElementById('notes-panel').hidden = (module !== 'notes');
-      // Load content. 这里一律传 { reuse: true }：切标签页是导航，不是「刚改过东西」——
-      // 命中已渲染的缓存就整个跳过，不发请求也不重排 DOM。其余调用点保持默认语义
-      // （先失效再取），所以「改完之后刷新」的那四十来处一处都不用动。
       var nav = { reuse: true };
       if (module === 'submissions') {
         loadSubmissions(currentStatus, currentCountry, nav);
@@ -1032,13 +953,9 @@
         });
     }
 
-    // --- Country prefill: 在 ID 里输入国家名/ISO2，自动填 name / flag / sw+ne ---
-    // 数据来自 data/country-prefill.json，由 scripts/build-country-prefill.js 生成。
-    // 懒加载：第一次打开弹窗时才拉，review.html 的首屏不受影响。
     var CF_PREFILL_FIELDS = ['cf-name', 'cf-flag', 'cf-sw-lat', 'cf-sw-lng', 'cf-ne-lat', 'cf-ne-lng'];
-    var cfPrefillLoad = null;       // 只发一次的 fetch
+    var cfPrefillLoad = null;
 
-    /** 大小写、重音、空格、连字符都归一成 slug 形式，好让 "South Africa"/"south_africa" 都能命中 */
     function cfNorm(s) {
       return String(s || '')
         .normalize('NFD').replace(/[̀-ͯ]/g, '')
@@ -1052,10 +969,10 @@
         .then(function(data) {
           var idx = {};
           Object.keys(data).forEach(function(key) {
-            if (key.charAt(0) === '_') return;         // _aka 是别名表
+            if (key.charAt(0) === '_') return;
             var e = data[key];
             idx[cfNorm(key)] = e;
-            idx[cfNorm(e.flag)] = e;                   // 允许直接输 ISO2：us / jp / cn
+            idx[cfNorm(e.flag)] = e;
             idx[cfNorm(e.name)] = e;
           });
           var aka = data._aka || {};
@@ -1239,7 +1156,6 @@
       });
     });
 
-
     // Status tab clicks (only affects submissions)
     document.querySelectorAll('#status-tabs .review-tab').forEach(function(tab) {
       tab.addEventListener('click', function() {
@@ -1267,17 +1183,8 @@
       batchBar.hidden = count === 0;
     }
 
-    // 列表每次加载都是整个重建的，所以选中状态必须和**实际渲染出来的行**对齐。
-    // 少这一步会同时坏三处（它们各自记着「选中」的一部分）：
     //
-    //   - `batchSelected`（批量条读的模型）会留下已经不在屏幕上的 id —— 批量通过会连
-    //     审核者根本看不到的提交一起通过；
-    //   - 重建出来的 checkbox 全是未勾选的（建卡片时不恢复状态）；
-    //   - `#select-all-checkbox` 在 `#review-list` **外面**，重建碰不到它，于是留着旧的勾。
     //
-    // 恢复勾选也放在这里而不是建卡片时，是为了让这一处成为唯一真源。
-    // **每一个**出口都要调，`loadSubmissions()` 现在有四个：响应格式不对、列表真空了
-    // （两个提前 return，别只改其中一个 —— 上次就是漏了这条最常见的）、渲染走到尾、fetch 抛错。
     function reconcileBatchSelection() {
       var seen = {};
       document.querySelectorAll('.review-item__checkbox input').forEach(function(cb) {
@@ -1390,12 +1297,9 @@
       var seq = ++_subReqSeq;
       var list = document.getElementById('review-list');
       if (!_cache[dataKey]) list.innerHTML = '<p>Loading...</p>';
-      // Fire-and-forget: Leaflet loads while the API call is in-flight. 小地图那边会等这个
-      // promise，所以「趁 API 在飞」只是加速，不再是正确性的前提。
       ensureLeaflet();
       if (typeof window._loadCountryCatalog === 'function') window._loadCountryCatalog();
 
-      // 按 status 拉取全量并缓存；切换具体国家时直接客户端按 country_id 过滤，零请求零 loading 闪烁。
       var url = '/api/review?status=' + status;
       return fetchOnce(dataKey, url, parseReviewList, { noStore: true }).then(function(data) {
         if (seq !== _subReqSeq || status !== currentStatus || country !== currentCountry) return;
@@ -1409,13 +1313,10 @@
         if (status !== 'pending') {
           clearBatchSelection();
         }
-        // 提交的批量条**不在这里**隐藏：渲染结束后由 reconcileBatchSelection() 统一决定，
-        // 它会把条子的显隐和真实勾选数对齐。以前这里无条件隐藏条子、却保留 batchSelected，
-        // 于是条子和模型各说各话（见该函数的注释）。
 
         if (!data || !data.submissions) {
           list.innerHTML = '<p>No submissions yet.</p>';
-          reconcileBatchSelection();   // 列表空了 → 选中项全部被裁掉
+          reconcileBatchSelection();
           applySearchFilter();
           markShown('submissions', viewKey);
           return;
@@ -1428,7 +1329,7 @@
         var hasPendingTags = status === 'pending' && data.pending_tags && data.pending_tags.length > 0;
         if (!hasSubmissions && !hasPendingTags) {
           list.innerHTML = '<p>No submissions yet.</p>';
-          reconcileBatchSelection();   // 列表空了 → 把选中项和条子一起收掉
+          reconcileBatchSelection();
           applySearchFilter();
           markShown('submissions', viewKey);
           return;
@@ -1520,8 +1421,6 @@
 
           var mapDiv = document.createElement('div');
           if (s.scope === 'country') {
-            // 国家范围条目没有几何。照常建小地图的话会渲染成一个空白灰框 ——
-            // 审核者分不清"这条本来就没有形状"和"预览坏了"。换成一格明确的说明。
             mapDiv.className = 'review-item__map review-item__map--scope';
             mapDiv.textContent = 'Country-wide';
           } else {
@@ -1546,7 +1445,6 @@
             ? ' <span class="review-item__draft-badge">Draft edit</span>'
             : '';
 
-          // 审核者要一眼看出这条覆盖的是整个国家（没有形状可核对），而不是一个小区域。
           var scopeBadgeHtml = s.scope === 'country'
             ? ' <span class="review-item__scope-badge">Country-wide</span>'
             : '';
@@ -1585,7 +1483,6 @@
             + '<div class="review-item__desc">' + escapeHtml(s.description) + (s.detailed_description ? ' <span style="font-size:11px;color:var(--ink-faded,#888);">📝 Detailed</span>' : '') + '</div>'
             + tagsHtml;
 
-          // 来源标注徽章 —— 审核者必须看得到（未标注时不渲染）
           var reviewSourceBadge = buildSourceBadge(s.source_type, s.source_url);
           if (reviewSourceBadge) {
             var reviewSourceWrap = document.createElement('div');
@@ -1852,11 +1749,9 @@
 
       })
       .catch(function(err) {
-        // 会话失效才整页刷新。注意预加载期的 unauthorized 会打上 e.preload 标记 ——
-        // 它只是「密码门还没过」，绝不能在这里触发刷新（见 unauthorizedError 的注释）。
         if (isSessionExpired(err)) { location.reload(); return; }
         list.innerHTML = '<p style="color:var(--feedback-red);">Load failed: ' + escapeHtml(err.message) + '</p>';
-        reconcileBatchSelection();   // 列表被错误信息替换 → 选中项全部被裁掉
+        reconcileBatchSelection();
         applySearchFilter();
         console.error('loadSubmissions error:', err);
       });
@@ -1896,10 +1791,6 @@
       }
 
       function executeReviewAction(reason) {
-        // 单独处理一条 = 多选上下文结束，整批勾选作废 —— 和切 tab、批量通过、批量拒绝一致。
-        // 放在这里而不是各 then/catch 里：上面两个能中止的路径（reject 取消）必须已经返回，
-        // 而一旦真的发了请求，行就要离开当前 tab，留着勾选只会让条子跟着残留。
-        // 注意它不能更早 —— 放在 confirm/prompt 之前的话，取消 reject 也会把勾选清掉。
         clearBatchSelection();
 
         fetch('/api/review', {
@@ -1911,8 +1802,6 @@
         .then(function(result) {
           if (!result.ok) {
             showReviewError('Action failed: ' + (result.data.error || 'Unknown error'));
-            // 失败要重拉（默认语义会先失效）：本地摘除只适用于成功响应，
-            // 失败时列表必须回到服务端的真实状态。
             loadSubmissions(currentStatus, currentCountry);
             return;
           }
@@ -1954,22 +1843,15 @@
 
     // Lazy mini-map observer
     //
-    // ⚠️ 绘制必须**等 Leaflet 就绪**，不能直接画。观察者常常比脚本先到：页面从加载到解锁
-    // 不足一秒时（探针实测 0ms 那次），回调发生在 Leaflet 可用之前 —— 那时 `L` 还不存在，
-    // 抛出的异常被 catch 吞掉，而紧接着已经 unobserve，这个位置就**再也不会重试**，
-    // 小地图永久空着，控制台里只留一条不显眼的错误。等一下就没有这个赌局。
-    // （解锁前等 1 秒即正常；就算真踩中，下一次重渲染也会自己补上 —— 所以这是加固，不是救火。）
     var mapObserver = new IntersectionObserver(function(entries) {
       entries.forEach(function(entry) {
         if (!entry.isIntersecting) return;
         var el = entry.target;
-        // 一个位置只处理一次。放在最前面：下面每条提前 return 都不必再各自 unobserve。
         mapObserver.unobserve(el);
 
         var geoStr = el.getAttribute('data-geojson');
         if (!geoStr) return;
 
-        // 解析失败就是数据坏了，重试多少次都一样 —— 只有「库还没到」值得等。
         var feature;
         try {
           var geo = JSON.parse(geoStr);
@@ -2020,8 +1902,6 @@
           '<input type="text" id="edit-name-' + s.id + '" value="' + escapeHtml(s.name) + '" placeholder="Region name" />' +
           '<textarea id="edit-desc-' + s.id + '" rows="3" placeholder="Description">' + escapeHtml(s.description) + '</textarea>' +
           '<textarea id="edit-detail-' + s.id + '" rows="4" placeholder="Detailed description (optional)">' + escapeHtml(s.detailed_description || '') + '</textarea>' +
-          // 来源只读显示：管理员改的是内容，不改来源（与 api/review.js 里那两条
-          // 「故意不写 source」的类 C UPDATE 是同一个决定的两面）。这里不放输入控件。
           '<div id="edit-source-' + s.id + '" style="margin-bottom:6px;"></div>' +
           '<label style="font-size:12px;color:var(--ink-faded);margin-bottom:2px;display:block;">Tags</label>' +
           '<select id="edit-tag-cat-' + s.id + '" style="width:100%;padding:6px 8px;border:1px solid var(--border-warm);border-radius:4px;font-size:13px;margin-bottom:6px;">' +
@@ -2038,7 +1918,6 @@
 
       actions.innerHTML = '';
 
-      // 只读来源徽章：管理员看不到来源就没法核对，但这里不提供编辑控件。
       var editSourceSlot = document.getElementById('edit-source-' + s.id);
       if (editSourceSlot) {
         var editSourceBadge = buildSourceBadge(s.source_type, s.source_url);
@@ -2191,9 +2070,6 @@
         if (window._categoriesData) {
           populate(window._categoriesData);
         } else {
-          // 与 loadTagManager 共用同一个 key：谁先取到都会写回缓存，后到的直接命中。
-          // 以前这里读 _preload 却不 delete，而 loadTagManager 会 delete —— 命中与否取决于
-          // 谁先跑，是个纯粹的时序巧合。同一个 fetchOnce 之后就无所谓先后了。
           fetchOnce('tags', '/api/tags', parseJSON)
             .then(function(data) {
               if (data && data.categories) populate(data.categories);
@@ -2759,11 +2635,6 @@
     var _dailyChart = null;
     var _deviceChart = null;
 
-    // Chart.js 把图画在 canvas 上，**CSS 完全够不到** —— 刻度文字、网格线、数据集颜色
-    // 都必须在 JS 侧显式给。所以主题一变它们不会自己更新，必须重设 + update()。
-    // ⚠️ 这是继①底图光栅瓦片 ②街景 iframe ③星图 canvas 之后，第 4 处 CSS 够不到的表面。
-    // 前两处已决策保持浅色（不归我们画）；这里和星图一样，像素是我们自己画的，所以必须接管。
-    // 最要命的是**刻度文字**：不给就吃 Chart.js 默认的 #666，深色下是灰字压深底。
     function chartTheme() {
       var cs = getComputedStyle(document.documentElement);
       function v(n, fb) { var x = cs.getPropertyValue(n); return (x && x.trim()) || fb; }
@@ -2791,8 +2662,6 @@
     }
     document.addEventListener('theme:change', retintCharts);
 
-    // Chart.js 没到位时，两个图表槽各自留一行说明。canvas 只是**藏起来**、不删 —— 这样重试
-    // 成功时把说明摘掉、canvas 放回原处就行，不必重建 DOM。
     var CHART_SLOT_IDS = ['daily-chart', 'device-chart'];
     function markChartsUnavailable() {
       CHART_SLOT_IDS.forEach(function(id) {
@@ -2818,8 +2687,6 @@
       });
     }
 
-    // 两个图表的绘制。配色一律从令牌现取（CSS 够不到 canvas —— 见上面 retintCharts 的注释）。
-    // 只在 Chart.js 确认到位后由 loadAnalytics 调用，所以这里可以放心直接用 Chart。
     function renderAnalyticsCharts(data) {
       var ct = chartTheme();
 
@@ -2876,8 +2743,6 @@
       });
     }
 
-    // 面板级的失败提示。这里以前**只有**一个 console.error：卡片和下面四张表全空，用户在
-    // 界面上看不到任何原因。其它六个模块失败时都会写一行，analytics 是唯一哑的。
     function showAnalyticsError(msg) {
       var el = document.getElementById('analytics-error');
       if (!el) return;
@@ -3075,20 +2940,12 @@
     function loadAnalytics() {
       var range = document.getElementById('analytics-range').value;
       var key = 'analytics|' + range;
-      // 分析数据在本页是只读的 —— 没有任何操作会改它，所以每次加载都算「导航」：命中已渲染的
-      // 缓存就整个跳过。需要强制刷新时由 Reload 按钮先 invalidate（它顺手清掉 _shown）。
-      // 换 range 也是一个新的 key，天然走「第一次看」的路径。
       if (skipIfCached('analytics', key, { reuse: true })) return Promise.resolve();
       var seq = ++_analyticsReqSeq;
       var loadingEl = document.getElementById('analytics-loading');
       if (loadingEl) loadingEl.hidden = false;
       clearAnalyticsError();
 
-      // ⚠️ Chart.js 必须先到位再 new Chart()。这里原来是 fire-and-forget：脚本和 JSON 同时起飞、
-      // 谁也不等谁 —— CDN 慢或被挡时 Chart 还是 undefined，new Chart 抛 ReferenceError，把
-      // 后面 Top Pages / Visitors / Recent 的渲染**整段带走**（卡片在它之前赋值，所以卡片还在，
-      // 于是面板只剩上半截）。而那个错被下面裸的 console.error 吃掉，界面上一个字都没有。
-      // 现在显式等待；等不到也只是没有图表，表格照常渲染。
       var chartReady = _loadScript(CHART_JS_SRC).then(
         function() { return true; },
         function() { return false; }
@@ -3109,8 +2966,6 @@
           });
           document.getElementById('stat-today').textContent = today.length > 0 ? today[0].count : 0;
 
-          // 图表：库没到位就整块跳过。**绝不能让它影响下面的表格** —— 原来那个 bug 的形态正是
-          // 一个 ReferenceError 把 Top Pages / Visitors / Recent 一起带走。
           if (chartOk) {
             try {
               renderAnalyticsCharts(data);
@@ -3154,9 +3009,6 @@
         })
         .catch(function(err) {
           console.error('Analytics load failed:', err);
-          // 会话 / 管理员密钥失效：和 loadSubmissions 走同一条路 —— 整页刷新回到密码门。
-          // isSessionExpired 对**预加载期**的 401 返回 false，所以不会在密码门前进死循环。
-          // 以前这里不区分，401 和网络错误一样被吞掉，面板全空且没有一句解释。
           if (isSessionExpired(err)) { location.reload(); return; }
           showAnalyticsError('Failed to load analytics — ' + ((err && err.message) || 'unknown error'));
         })
@@ -3170,8 +3022,6 @@
       if (skipIfCached('audit', key, opts)) return Promise.resolve();
       var list = document.getElementById('audit-log-list');
       list.innerHTML = '<p>Loading...</p>';
-      // 原来的 `&_=` + Date.now() 是为了破 HTTP 缓存，cache:'no-store' 已经覆盖，去掉了时间戳
-      // 才能让 URL 稳定（fetchOnce 的 key 与 URL 分开，留着只是噪声）。
       return fetchOnce(key, '/api/users?type=audit_logs', parseJSON, { noStore: true })
         .then(function(data) {
           if (!data || !data.logs) { markShown('audit', key); return; }

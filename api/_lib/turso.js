@@ -153,15 +153,7 @@ async function ensureSchema() {
     { sql: "ALTER TABLE submissions ADD COLUMN detailed_description TEXT" },
     { sql: "ALTER TABLE submissions ADD COLUMN source_type TEXT" },
     { sql: "ALTER TABLE submissions ADD COLUMN source_url TEXT" },
-    // 首次通过时间。与 reviewed_at（最后一次通过）不同：一条已通过的区域被 resubmit
-    // 并再次通过时，它不会被刷新 —— 首页 "Recent Updates" 就按它排序。
-    // 每个把 status 置为 'approved' 的写入点都必须带 `first_approved_at =
-    // COALESCE(first_approved_at, ?)`（共 9 处，见 .trellis/spec/frontend/first-approved-order.md）。
     { sql: "ALTER TABLE submissions ADD COLUMN first_approved_at TEXT" },
-    // 提交范围：'region'（默认，国家下属的具体小区域，需要绘制几何）
-    //         | 'country'（整个国家/区域的 meta，不需要任何几何，geojson 存规范空数组 '[]'）。
-    // **创建后不可更改** —— 所以只有 create INSERT 写这一列，其余所有 UPDATE 一律省略（省略即保留存储值）。
-    // 值域与 country_proposals.proposal_type 共用同一套词汇。见 task 09-21 的 design.md §2.2。
     { sql: "ALTER TABLE submissions ADD COLUMN scope TEXT NOT NULL DEFAULT 'region'" },
     { sql: "CREATE TABLE IF NOT EXISTS country_proposals (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, proposed_name TEXT NOT NULL, proposal_type TEXT NOT NULL CHECK(proposal_type IN ('country','region')), reason TEXT DEFAULT '', meta_intent TEXT NOT NULL DEFAULT 'unknown', created_at TEXT NOT NULL, UNIQUE(user_id, proposed_name))" },
     { sql: "ALTER TABLE country_proposals ADD COLUMN meta_intent TEXT NOT NULL DEFAULT 'unknown'" },

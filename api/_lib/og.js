@@ -194,7 +194,6 @@ async function handleOgPreview(req, res) {
         var rowCountryId = (row[5] && row[5].value) || countryId || '';
         var rawLink = (row[6] && row[6].value) || '';
 
-        // 格式：超长智能截断标题 -> [点位名称] | GeoGuide
         var title = formatOgTitle(rawName);
 
         // Check if submission has street view or pano

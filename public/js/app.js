@@ -1,7 +1,3 @@
-/**
- * GeoGuide 应用入口
- * 加载数据 → 初始化地图 → 渲染区域 → 绑定交互
- */
 (function() {
   'use strict';
 
@@ -39,7 +35,6 @@
     var rawSearch = window.location.search ? window.location.search.replace(/^\?/, '').trim() : '';
     var urlParams = new URLSearchParams(window.location.search);
 
-    // 提取 country 参数（兼容 ?country= 与简写 ?c=）
     var hasCountry = urlParams.has('country');
     var hasC = urlParams.has('c');
     var requestedCountry = null;
@@ -51,11 +46,9 @@
       if (val) {
         requestedCountry = val;
       } else {
-        // 传入了 ?c 或 ?country= 但未附带值，视同非法输入
         invalidToken = hasCountry ? 'country' : 'c';
       }
     } else if (rawSearch && !urlParams.has('region')) {
-      // 存在未识别的非法参数（如 ?c, ?foo=bar 等），且不含合法的 region 深链
       var firstKey = '';
       var entries = urlParams.entries();
       var next = entries.next();
@@ -75,9 +68,6 @@
       var res = resolveDefaultCountry(countryMap, null, requestedCountry);
       var defaultCountry = res.country;
 
-      // 判定是否属于非法输入：
-      // 1. invalidToken 存在（如 ?c, ?country=, ?foo）；
-      // 2. requestedCountry 存在但未能命中候选国家（res.isFallback 为 true）。
       var isInvalidCountry = !!(invalidToken || (requestedCountry && res.isFallback));
       var displayInvalidName = invalidToken || requestedCountry || '';
 
@@ -190,9 +180,6 @@
       };
 
       if (isInvalidCountry) {
-        // 非法 country/url 参数（如 ?country=1 或 ?c）：
-        // 1. 首屏立即展示中性全球底图，消除白屏，背景绝不预先渲染候选国；
-        // 2. 立即弹出 404 引导卡片，提供国家选择下拉栏与搜索、Propose 国家入口
         map = initMap('map', [[-60.0, -180.0], [85.0, 180.0]]);
         window._geoguideMap = map;
 
@@ -226,8 +213,6 @@
           userStayed = true;
         });
       } else {
-        // 正常访问或合法国家参数：
-        // 按需拉取目标国家（体积缩减 90%+），同步初始化首屏，并在后台空闲静默预取其他国家
         var targetCountry = requestedCountry || defaultCountry;
 
         fetchCountrySubmissions(targetCountry).then(function(countryRecords) {
@@ -271,9 +256,6 @@
     });
   });
 
-  /**
-   * 兼容多种 JSON 结构
-   */
   function normalizeRecords(raw) {
     if (Array.isArray(raw)) return raw;
     if (raw && raw.regions) return raw.regions;
@@ -284,9 +266,6 @@
     return [raw];
   }
 
-  /**
-   * 非法国家参数 404 引导卡片：提供国家选择下拉栏与搜索、Propose 国家入口
-   */
   function showCountryNotFoundModal(requestedCountry, countryMap, onSelectCountry, onDismiss) {
     var modal = document.getElementById('country-404-modal');
     if (!modal) return;
@@ -323,7 +302,6 @@
       });
     }
 
-    // 提取所有活跃国家，按名称首字母升序排列（同 submit 页逻辑）
     var ids = Object.keys(countryMap || {}).filter(function(id) {
       var c = countryMap[id];
       return c && c.active !== 0 && c.active !== false && c.active !== '0';
@@ -354,7 +332,6 @@
         }
       });
 
-      // 底部追加直接投稿新国家选项
       var proposeOpt = document.createElement('option');
       proposeOpt.value = '__propose__';
       proposeOpt.textContent = '+ Unlock a new country — submit the first meta...';

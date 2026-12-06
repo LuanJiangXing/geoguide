@@ -89,7 +89,6 @@ module.exports = async function handler(req, res) {
             source_type: obj.source_type || '',
             source_url: obj.source_url || '',
             country_id: obj.country_id || 'south-africa',
-            // 'region'（默认）| 'country'。老行一律兜底成 'region'。
             scope: obj.scope || 'region',
             tags: safeJson(obj.tags, []),
             geojson: safeJson(obj.geojson, { type: 'Polygon', coordinates: [] }),
@@ -236,10 +235,6 @@ module.exports = async function handler(req, res) {
             var targetId = drow[0] ? drow[0].value : null;
             var batchCountry = (drow[7] && drow[7].value) || 'south-africa';
             if (targetId) {
-              // 合并进原行 —— 这是 resubmit 路径之一，首次通过时间要留住。
-              // **故意不写 scope**：它创建后不可变，省略即保留存储值（草稿的 scope 必然
-              // 与目标相同，见 api/submit.js 里的草稿继承逻辑）。本文件所有 UPDATE 同理，
-              // 别单独给某一条"补齐"—— 列定义处的说明在 api/_lib/turso.js。
               await tursoFetch(
                 "UPDATE submissions SET name = ?, description = ?, detailed_description = ?, tags = ?, geojson = ?, streetview = ?, link = ?, country_id = ?, source_type = ?, source_url = ?, status = 'approved', reviewed_at = ?, is_hidden = 0, first_approved_at = COALESCE(first_approved_at, ?) WHERE id = ?",
                 [drow[1].value, drow[2].value, drow[8] ? drow[8].value : '', drow[3].value, drow[4].value, drow[5].value, drow[6].value, batchCountry, (drow[9] && drow[9].value) || '', (drow[10] && drow[10].value) || '', batchNow, batchNow, targetId]
@@ -323,7 +318,6 @@ module.exports = async function handler(req, res) {
 
         if (targetId) {
           // Draft row: update the original submission (always an edit, never a first review)
-          // 这一处原本不写 reviewed_at —— 首次通过时间同样只在为空时才落笔。
           await tursoFetch(
             "UPDATE submissions SET name = ?, description = ?, detailed_description = ?, tags = ?, geojson = ?, link = ?, streetview = ?, country_id = ?, source_type = ?, source_url = ?, status = 'approved', edited_at = ?, is_hidden = 0, first_approved_at = COALESCE(first_approved_at, ?) WHERE id = ?",
             [name.trim(), (description || '').trim(), detailDesc, tagsStr, draftGeojson, (link || '').trim(), JSON.stringify(sv), draftCountry || 'south-africa', draftSourceType, draftSourceUrl, editNow, editNow, targetId]
@@ -396,7 +390,6 @@ module.exports = async function handler(req, res) {
           var newSourceType = (drow[9] && drow[9].value) || '';
           var newSourceUrl = (drow[10] && drow[10].value) || '';
 
-          // 合并进原行 —— 同样是可能发生在一条已通过区域上的 resubmit。
           await tursoFetch(
             "UPDATE submissions SET name = ?, description = ?, detailed_description = ?, tags = ?, geojson = ?, streetview = ?, link = ?, country_id = ?, source_type = ?, source_url = ?, status = 'approved', reviewed_at = ?, is_hidden = 0, first_approved_at = COALESCE(first_approved_at, ?) WHERE id = ?",
             [newName, newDesc, newDetailDesc, newTags, newGeojson, newStreetview, newLink, newCountry, newSourceType, newSourceUrl, now, now, editTargetId]
@@ -415,7 +408,6 @@ module.exports = async function handler(req, res) {
       var statusSql = 'UPDATE submissions SET status = ?, reviewed_at = ?';
       var statusArgs = [status, now];
       if (status === 'approved') {
-        // first_approved_at 的参数必须 push 在 id 之前 —— 拼接出来的占位符顺序就是参数顺序。
         statusSql += ', is_hidden = 0, first_approved_at = COALESCE(first_approved_at, ?)';
         statusArgs.push(now);
       }

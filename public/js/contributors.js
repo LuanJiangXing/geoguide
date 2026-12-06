@@ -1,12 +1,7 @@
-/**
- * Explore 页面贡献者概览弹窗
- * 依赖：utils.js（window._countryMap, countryNames）
- * 被依赖：map.js（按钮点击调用 openContributorsPanel / closeContributorsPanel）
- */
 
 var _contribPanel = null;
 var _contribOpenCountry = null;
-var _contribOpenList = null;  // 当前面板展示的贡献者数组
+var _contribOpenList = null;
 var _contribCache = {};    // countryId → array of contributor objects
 var _contribPending = {};  // countryId → in-flight fetch promise
 
@@ -116,25 +111,10 @@ window._prefetchContributors = function(countryId) {
   _loadContributors(countryId).catch(function() { /* silent */ });
 };
 
-/**
- * 把面板夹进视口。
- *
- * 原来只夹了按钮自身的 top（`Math.min(r.top, innerHeight - 8)`），**面板自己多高完全没算** ——
- * 头部 + 操作栏 + 列表最多约 400px，于是只要「按钮 top + 面板高 > 视口高」，面板就整个掉出下边缘
- * （窗口矮一点必现）。CSS 那条 `max-height: calc(100vh - 16px)` 救不了：它从面板自己的 top 起算，
- * 等于允许面板占满整屏、也就等于不设限。
- *
- * 所以：先量自然高度，再让 top 同时满足「贴着按钮」和「整块装得下」，最后把 max-height 收成
- * `视口 - top - 8`，让列表去滚，而不是把面板顶出屏幕。
- *
- * 必须在 `hidden = false` 之后调用 —— 面板 hidden 时 offsetHeight 恒为 0，量出来的是假高度。
- * 内容一变（Loading… → 真实行数）就要再调一次，否则夹的是上一轮的高度。
- */
 function positionContribPanel() {
   if (!_contribPanel || _contribPanel.hidden) return;
   var vh = window.innerHeight;
 
-  // 先撤掉上一轮的挤压再量，否则量到的是「上一轮被压过的高度」，一轮比一轮矮
   _contribPanel.style.maxHeight = '';
   var natural = _contribPanel.offsetHeight;
 
@@ -145,8 +125,6 @@ function positionContribPanel() {
   var btn = document.querySelector('.map-contrib-btn');
   if (btn) {
     var r = btn.getBoundingClientRect();
-    // **中线对齐按钮中线**，不是顶部对齐。此前用 `r.top`：面板从按钮顶端往下铺，矮面板看着像
-    // 挂在按钮下面，高面板又整块偏下 —— 无论哪种，面板与按钮都不成一条视觉轴。
     desired = Math.max(minTop, Math.min(r.top + r.height / 2 - natural / 2, vh - 8));
     _contribPanel.style.left = (r.right + 8) + 'px';
   }
@@ -156,14 +134,11 @@ function positionContribPanel() {
   _contribPanel.style.maxHeight = (vh - top - 8) + 'px';
 }
 
-// 视口变矮后要重新夹（含手机横竖屏切换）：面板是 position:fixed，不会跟着视口重排。
-// 面板关着时 positionContribPanel 第一句就 return，这条常驻监听是廉价的。
 window.addEventListener('resize', positionContribPanel);
 
 function openContributorsPanel(countryId) {
   if (!_contribPanel) _contribPanel = buildContribPanel();
 
-  // 互斥：打开贡献者面板时关闭标签筛选面板
   if (typeof window.closeTagFilterPanel === 'function') {
     window.closeTagFilterPanel();
   }
@@ -195,7 +170,6 @@ function openContributorsPanel(countryId) {
 
   var list = _contribPanel.querySelector('.contrib-panel__list');
 
-  // 先显示再摆位：摆位要量 offsetHeight，而 hidden 时它恒为 0。
   _contribPanel.hidden = false;
   positionContribPanel();
 
@@ -212,7 +186,7 @@ function openContributorsPanel(countryId) {
     .then(function(contributors) {
       if (_contribOpenCountry !== countryId) return; // stale response, ignore
       renderContributors(list, contributors, countryId);
-      positionContribPanel();   // Loading… 换成真实行数，高度会变
+      positionContribPanel();
     })
     .catch(function() {
       if (_contribOpenCountry !== countryId) return;
@@ -234,7 +208,6 @@ function toggleContribFilter(c, countryId) {
   document.dispatchEvent(new CustomEvent('contribfilter:change'));
 }
 
-// 确保当前国家有显式的选中集合：首次打开时默认全选（全选 = 显示全部提交，避免「全不勾选却显示全部」的歧义）
 function _ensureContribSelection(countryId, contributors) {
   var sel = window._selectedContributors;
   if (!sel || sel.country_id !== countryId) {
@@ -266,7 +239,6 @@ function _deselectAllContributors() {
   document.dispatchEvent(new CustomEvent('contribfilter:change'));
 }
 
-// 多选：更新面板高亮与 select all / deselect all 按钮可见性（不重建列表，保留备注展开状态）
 function _syncContribSelectionUI() {
   var sel = window._selectedContributors;
   var selectedIds = sel ? sel.user_ids : [];
@@ -288,8 +260,8 @@ function _syncContribSelectionUI() {
   var noneSelected = selectedIds.length === 0;
   var selectAllBtn = document.getElementById('contrib-select-all');
   var deselectAllBtn = document.getElementById('contrib-deselect-all');
-  if (selectAllBtn) selectAllBtn.hidden = total === 0 || allSelected;  // 未全选时显示 select all
-  if (deselectAllBtn) deselectAllBtn.hidden = noneSelected;             // 有选中时显示 deselect all
+  if (selectAllBtn) selectAllBtn.hidden = total === 0 || allSelected;
+  if (deselectAllBtn) deselectAllBtn.hidden = noneSelected;
 }
 
 function renderContributors(list, contributors, countryId) {
@@ -301,7 +273,6 @@ function renderContributors(list, contributors, countryId) {
     return;
   }
 
-  // 首次打开默认全选：全选 = 显示全部提交
   var selectedIds = _ensureContribSelection(countryId, contributors).user_ids;
 
   contributors.forEach(function(c) {

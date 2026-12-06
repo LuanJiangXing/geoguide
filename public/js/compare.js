@@ -21,9 +21,6 @@
 
   function addToCompare(region) {
     if (!region || !region.id) return;
-    // 国家范围条目（scope === 'country'）暂不支持对比。挡在这里而不是只藏按钮：
-    // 地图点击路径（map.js 的 handleRegionClick）也会走到这个函数，
-    // 只在 UI 上藏按钮的话，篮子非空时点星标仍会把它塞进去。
     if (region.scope === 'country') return;
 
     // Toggle: if already in slots, remove it

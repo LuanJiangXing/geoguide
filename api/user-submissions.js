@@ -4,7 +4,6 @@ const { tursoFetch, ensureSchema, getSessionUser, checkCsrf, safeJson, normalize
 var _userSubmissionsReady = false;
 var _reactionsCreatedAtReady = false;
 
-// 从窗口函数 COUNT(*) OVER() 结果里读取 total；无该列时回退为行数
 function totalFromRows(cols, rows) {
   if (!rows || !rows.length) return 0;
   var idx = cols.findIndex(function(c) { return c.name === 'total'; });
@@ -13,33 +12,22 @@ function totalFromRows(cols, rows) {
   return (v && v.value != null) ? (Number(v.value) || 0) : 0;
 }
 
-// 把用户搜索词转成 LIKE 模式，转义 % _ \ 为字面量
 function likePattern(q) {
   return '%' + q.replace(/[\\%_]/g, '\\$&') + '%';
 }
 
-// 投稿人侧要展示的六项 reaction 计数。**SELECT 的 CASE 与 LEFT JOIN 的 IN 必须覆盖
-// 同一组 type** —— IN 漏掉的 type 会被 JOIN 挡掉、计数恒为 0，而且不报错（design §7）。
-// 三处列表（default / hidden / trash）共用下面两个生成器，绝不复制三份 SQL：
-// 本仓库在 SOURCE_RULES、OSM 瓦片 URL 上已经因复制栽过。
-// SERVER TWIN: public/js/utils.js 的 GEOGUIDE_REACTIONS。
 var REACTION_COUNT_TYPES = ['goat', 'heart', 'useful', 'useless', 'wrong', 'error'];
 
-// `SELECT s.*,` 之后追加的六个计数列（`<type>_count`）
 function reactionCountSelect() {
   return REACTION_COUNT_TYPES.map(function(t) {
     return " COALESCE(SUM(CASE WHEN r.type = '" + t + "' THEN 1 ELSE 0 END), 0) as " + t + "_count,";
   }).join('');
 }
 
-// `LEFT JOIN reactions r ON s.id = r.region_id` 之后追加的 type 过滤 —— 与
-// reactionCountSelect() 同一组值。
 function reactionJoinFilter() {
   return " AND r.type IN ('" + REACTION_COUNT_TYPES.join("', '") + "')";
 }
 
-// 把查询行上的六个 `<type>_count` 映射成 API 字段（与 reactionCountSelect 的列名对齐）。
-// 四个 mapper（mapSubmissionRow + hidden/trash 的两段内联）共用，避免字段名复制四份。
 function reactionCountsFrom(obj) {
   var out = {};
   REACTION_COUNT_TYPES.forEach(function(t) {
@@ -48,7 +36,6 @@ function reactionCountsFrom(obj) {
   return out;
 }
 
-// 把一行 submissions 查询结果映射成 API 返回对象（与默认列表分支保持一致）
 function mapSubmissionRow(cols, row) {
   var obj = {};
   cols.forEach(function(c, i) {
@@ -64,7 +51,6 @@ function mapSubmissionRow(cols, row) {
     source_type: obj.source_type || '',
     source_url: obj.source_url || '',
     country_id: obj.country_id || 'south-africa',
-    // 'region'（默认）| 'country'。老行没有该列值一律兜底成 'region'。
     scope: obj.scope || 'region',
     tags: safeJson(obj.tags, []),
     geojson: safeJson(obj.geojson, { type: 'Polygon', coordinates: [] }),
@@ -82,8 +68,6 @@ function mapSubmissionRow(cols, row) {
   return mapped;
 }
 
-// Turso 的每个 cell 是 {value} 包装。既有那几个 mapper 把 NULL 一律塌成 ''，
-// 备份要能区分「列存在且为 NULL」和「列缺失」，所以这里保留 null。
 function unboxRow(cols, row) {
   var obj = {};
   cols.forEach(function(c, i) {
@@ -94,46 +78,26 @@ function unboxRow(cols, row) {
   return obj;
 }
 
-// 一条提交的几何。**两种导出格式的唯一来源**（见 buildExportSubmission 上方的说明）：
-// 完整导出的 `submission.geojson` 与 `format=geojson` 简易下载返回的是同一个值，
-// 兜底形状也只在这一处。
 function exportGeometry(row) {
   return safeJson(row.geojson, { type: 'Polygon', coordinates: [] });
 }
 
-// 导出文件的 13 键契约。**显式列全，不要用 { ...row } 展开** —— 展开会让键集
-// 随 schema 漂移，而这份键集是发布到用户硬盘上的格式，必须自己说了算。
 //
-// 只留「提交内容 + 地理位置 + 出处」。2026-10-01 用户明确要求去掉内部记账字段：
-// 点赞数、is_hidden、user_id、以及 status/reject_reason/审核时间戳等审核态。
-// is_deleted / deleted_at 顺带一并去掉 —— 它们对可导出的行恒为 0/null（Trash 不可
-// 下载），留着等于两个常量。
-// 详见 .trellis/spec/frontend/submission-export.md。
 //
-// `geojson` 那一项走 exportGeometry()，不在这里内联兜底 —— 简易下载（format=geojson）
-// 出的就是同一个值，两个投影点各写一份 fallback 迟早会漂移（SOURCE_RULES 与 OSM 瓦片
-// URL 两个前车之鉴）。契约是「简易版 = 完整版里 geojson 字段原样」，所以只有一个来源。
 function buildExportSubmission(row) {
   return {
-    // --- 内容 ---
     name: row.name,
     description: row.description,
     detailed_description: row.detailed_description || '',
-    tags: safeJson(row.tags, []),          // 存的就是标签名本身，不是 id
-    // --- 地理位置 ---
+    tags: safeJson(row.tags, []),
     geojson: exportGeometry(row),
     streetview: normalizeStreetview(safeJson(row.streetview, {})),
     country_id: row.country_id || 'south-africa',
-    // 'region'（默认）| 'country'。老行没有该列值一律兜底成 'region'。
     scope: row.scope || 'region',
-    // --- 出处 ---
     link: normalizeLink(row.link),
     source_type: row.source_type || '',
     source_url: row.source_url || '',
-    // --- 元信息 ---
     created_at: row.created_at || '',
-    // 非 null 表示「这是对某条的编辑草稿」。注意导出里没有 id，所以它是个**悬空引用** ——
-    // 用户要的是「草稿 / 独立提交」这个信号，不是那个可解析的指向。
     edit_target_id: row.edit_target_id || null
   };
 }
@@ -205,9 +169,6 @@ module.exports = async function handler(req, res) {
           });
 
           // 3. Reactions on user's submissions, created after last_read_at
-          //    goat / heart 也在这里（D7）：用户选 D6 的意图是「让感谢抵达投稿人」，
-          //    活动流是投稿人主动看到反馈的另一个面 —— 只改卡片等于少一半。
-          //    error 维持排除：它是「报告故障」不是「反馈」（现状即有据）。
           var reactionResult = await tursoFetch(
             "SELECT r.region_id, s.name, r.type, r.created_at FROM reactions r JOIN submissions s ON r.region_id = s.id WHERE s.user_id = ? AND r.created_at > ? AND r.type IN ('goat', 'heart', 'useful', 'useless', 'wrong') ORDER BY r.created_at DESC LIMIT 20",
             [user.id, lastReadAt]
@@ -360,17 +321,11 @@ module.exports = async function handler(req, res) {
       // of a format users already have on disk.
       //
       // `format` (2026-10-02):
-      //   'full'（默认，也接受省略）→ 13 键信封，见 buildExportSubmission。
-      //   'geojson'                 → **裸 geometry**，供 QGIS / geojson.io 直接吃。
-      //   两者**共用同一段 SQL 与同一套 404 语义** —— 只有投影不同，鉴权与
-      //   「Trash 不可下载」在这条分支上只有一份实现。
       if (req.query && req.query.action === 'export') {
         var exportId = (req.query && req.query.id) ? String(req.query.id) : '';
         if (!exportId) {
           return res.status(400).json({ error: 'Missing submission id' });
         }
-        // 未知 format 直接拒，不静默回落成 full —— 回落会让拼错的调用方拿到一个
-        // 「看着能解析、其实是另一种格式」的文件。
         var exportFormat = (req.query && req.query.format) ? String(req.query.format) : 'full';
         if (exportFormat !== 'full' && exportFormat !== 'geojson') {
           return res.status(400).json({ error: 'Invalid format' });
@@ -464,7 +419,6 @@ module.exports = async function handler(req, res) {
             source_type: obj.source_type || '',
             source_url: obj.source_url || '',
             country_id: obj.country_id || 'south-africa',
-            // 'region'（默认）| 'country'。老行没有该列值一律兜底成 'region'。
             scope: obj.scope || 'region',
             tags: safeJson(obj.tags, []),
             geojson: safeJson(obj.geojson, { type: 'Polygon', coordinates: [] }),
@@ -519,7 +473,6 @@ module.exports = async function handler(req, res) {
             source_type: obj.source_type || '',
             source_url: obj.source_url || '',
             country_id: obj.country_id || 'south-africa',
-            // 'region'（默认）| 'country'。老行没有该列值一律兜底成 'region'。
             scope: obj.scope || 'region',
             tags: safeJson(obj.tags, []),
             geojson: safeJson(obj.geojson, { type: 'Polygon', coordinates: [] }),

@@ -6,7 +6,6 @@
 // contract worth locking down ("running the backfill twice must not overwrite values it already
 // froze"), and a test cannot assert against a file that isn't in the repo. So the clause lives
 // here, the ignored script requires it, and scripts/test-first-approved-sql.js verifies it on a
-// real SQLite. See .trellis/spec/frontend/first-approved-order.md §6.
 
 // The last two conditions are what make the backfill re-runnable: rows that already carry a
 // value — including rows it filled in on a previous run — are never touched.

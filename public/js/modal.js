@@ -110,7 +110,6 @@ function _buildTranslateToggle(regionId, field, originalText, onReplace, contain
   wrapper.appendChild(labelR);
   containerEl.insertBefore(wrapper, beforeEl || null);
 
-  // 点击标签（中/EN）或空隙时也阻止 summary 折叠（toggle 可能嵌套在 <summary> 内）
   wrapper.addEventListener('click', function(e) {
     e.preventDefault();
     e.stopPropagation();
@@ -126,7 +125,7 @@ function _buildTranslateToggle(regionId, field, originalText, onReplace, contain
 
   // Click-to-position: click track to move thumb to nearest endpoint
   track.addEventListener('click', function(e) {
-    e.preventDefault();   // 阻止嵌套在 <summary> 内的 toggle 触发展开/折叠
+    e.preventDefault();
     e.stopPropagation();
     if (track._loading) return;
     var rect = track.getBoundingClientRect();
@@ -369,26 +368,17 @@ var _reactionDebounce = {};
 var _streetviewDebounce = null;
 
 // --- Street View (Maps Embed iframe) ---
-var _svShowToken = 0;        // 递增的展示令牌，用于丢弃过期的 iframe 加载
+var _svShowToken = 0;
 
 // --- Reaction row ---
 //
-// 六项 reaction 的元数据**只有一份**：utils.js 的 GEOGUIDE_REACTIONS
-// （key / file / label / tooltip）。**不要在本文件再抄一份** —— 抄了就是第二个同步点。
-// 图标路径的唯一出口是 utils.js 的 reactionIconSrc(key)。
 //
-// 按钮只显示「图标 + 计数」，不显示文字 label —— label 只进 title / aria-label（D2，
-// 对齐 davidtao）。激活态的类名 is-active--<key> 由 key 派生；色值规则在 css/style.css。
 //
-// 后端契约：GET/POST/DELETE /api/reactions 扁平返回六个计数键 + `user_reactions`
-//（标量已删：旧版单值状态无法表达「六项独立」，两侧同次部署切换，见 design §4.2/§4.3）。
-// 服务端白名单在 api/reactions.js，加类型必须两边同时改（utils.js 的表里也这么写着）。
 
 function reactionActiveClass(key) {
   return 'is-active--' + key;
 }
 
-// 图标 = 自托管 Twemoji SVG。取不到 src（未知 key）时退回 label 文字，绝不留下空 img。
 function buildReactionIcon(rt) {
   var src = typeof reactionIconSrc === 'function' ? reactionIconSrc(rt.key) : '';
   var el = document.createElement(src ? 'img' : 'span');
@@ -404,8 +394,6 @@ function buildReactionIcon(rt) {
   return el;
 }
 
-// 重绘按钮内容 = 图标 + 计数（动画中显示 ✓）。计数同时写进 data-count —— 乐观更新
-// 从它读，不再从 textContent 正则解析（内容换成 <img> 后那条正则不再可靠）。
 function paintReactionBtn(btn, rt, count, check) {
   btn.innerHTML = '';
   btn.appendChild(buildReactionIcon(rt));
@@ -421,7 +409,6 @@ window._renderReactionRow = function(container, regionId, data) {
   container.innerHTML = '';
   container.dataset.regionId = regionId;
   container.className = 'compare-col__reactions';
-  // 六项独立：user_reactions 是数组。未登录为 []（直接遍历，少一个判空）。
   var mine = data.user_reactions || [];
   var mineSet = {};
   for (var m = 0; m < mine.length; m++) mineSet[mine[m]] = true;
@@ -477,8 +464,6 @@ function submitReaction(regionId, type, rowEl, isCancel) {
     if (GEOGUIDE_REACTIONS[i].key === type) { clickedType = GEOGUIDE_REACTIONS[i]; break; }
   }
 
-  // Read current state for all types. 计数从 data-count 读 —— 不能从 textContent 正则解析，
-  // 内容换成「图标 <img> + 数字」之后那条正则不再可靠。
   var prev = {};
   GEOGUIDE_REACTIONS.forEach(function(rt) {
     var btn = rowEl.querySelector('.modal__reaction-btn--' + rt.key);
@@ -492,7 +477,6 @@ function submitReaction(regionId, type, rowEl, isCancel) {
   });
 
   // Optimistic: toggle ONLY this type; the other five stay exactly as they are (D1 ——
-  // 六项独立，没有任何互斥分支). 点未激活→激活并 +1；点已激活→取消并 -1。
   var newState = {};
   GEOGUIDE_REACTIONS.forEach(function(rt) {
     var p = prev[rt.key];
@@ -569,7 +553,6 @@ function submitReaction(regionId, type, rowEl, isCancel) {
         });
       }
       if (rowEl.dataset.regionId !== regionId) return;
-      // Reconcile with server truth. user_reactions 是数组，六项一视同仁 —— 没有 error 特判。
       var mine = data.user_reactions || [];
       var serverState = {};
       GEOGUIDE_REACTIONS.forEach(function(rt) {
@@ -683,15 +666,11 @@ function renderCarousel(region) {
 
     var valid = sv && (sv.pano || (typeof sv.lat === 'number' && (sv.lat !== 0 || sv.lng !== 0)));
     if (valid) {
-      // 有效条目（pano=历史捕获，或坐标）统一走 Embed iframe：
-      // buildStreetViewUrl（utils.js）生成 pano 优先 / location 回退的 URL，
-      // heading/pitch/fov 内联进 URL，无需 JS API。
       placeholder.hidden = true;
 
       if (_streetviewDebounce) clearTimeout(_streetviewDebounce);
       if (hint) { hint.textContent = 'Loading Street View...'; hint.hidden = false; }
 
-      // 立即清空旧 iframe，避免切换时闪现上一个街景
       pano.innerHTML = '';
       pano.hidden = true;
       var showToken = ++_svShowToken;
@@ -753,20 +732,18 @@ function renderCarousel(region) {
         frame.className = 'modal__sv-iframe';
         frame.setAttribute('allowfullscreen', '');
         frame.setAttribute('loading', 'eager');
-        frame.referrerPolicy = 'no-referrer-when-downgrade';  // Embed referrer 白名单需要完整 referrer
+        frame.referrerPolicy = 'no-referrer-when-downgrade';
         frame.style.border = '0';
         frame.style.width = '100%';
         frame.style.height = '100%';
         frame.src = url;
         frame.addEventListener('load', function() {
-          // 丢弃过期加载：同一 modal 重开 / 快速切换时 renderGen 或 showToken 已变
           if (showToken !== _svShowToken || modal._renderGen !== renderGen) return;
           pano.hidden = false;
           if (hint) hint.hidden = true;
         });
         pano.appendChild(frame);
 
-        // 兜底：iframe 被拦截等情况下可能不触发 load，别让「Loading」卡住
         setTimeout(function() {
           if (showToken !== _svShowToken || modal._renderGen !== renderGen) return;
           if (hint) hint.hidden = true;
@@ -779,7 +756,6 @@ function renderCarousel(region) {
         _streetviewDebounce = setTimeout(mountStreetViewIframe, 150);
       }
     } else {
-      // 无坐标无 pano — 显示占位符
       if (_streetviewDebounce) { clearTimeout(_streetviewDebounce); _streetviewDebounce = null; }
       pano.innerHTML = '';
       pano.hidden = true;
@@ -802,7 +778,6 @@ function renderCarousel(region) {
   // street view appears" regression) while the resolve-first approach still
   // guarantees the panorama loads exactly once.
   var needsResolve = streetviews.map(function(sv) {
-    // 有 pano 的条目（历史捕获）无需坐标即可直接渲染 iframe
     return !(sv && (sv.pano || (typeof sv.lat === 'number' && (sv.lat !== 0 || sv.lng !== 0))));
   });
   var anyNeedResolve = needsResolve.some(function(x) { return x; });
@@ -869,12 +844,7 @@ function renderCarousel(region) {
   }
 })();
 
-/**
- * 打开详情弹窗
- * @param {Object} region
- */
 function openModal(region) {
-  // 任何弹窗打开都先隐藏重叠标签栏；仅重叠点击路径会随后重新 showOverlapTabs
   if (window.hideOverlapTabs) window.hideOverlapTabs();
 
   // Guest daily exploration quota check (blocks after 20 location views/day)
@@ -894,7 +864,6 @@ function openModal(region) {
   const streetviewWrap = document.getElementById('modal-streetview');
   const hint = streetviewWrap.querySelector('.modal__streetview-hint');
 
-  // 标题
   title.textContent = displayName(region.name);
 
   // Translation toggle — name (inline with the submitter, inside .modal__meta)
@@ -941,9 +910,6 @@ function openModal(region) {
       editBtn.className = 'icon-btn modal__edit-btn';
       editBtn.title = 'Edit this submission';
       editBtn.setAttribute('aria-label', 'Edit this submission');
-      // 与 /my-submissions 卡片动作行**同一支笔**，path 在 js/utils.js 的
-      // GEOGUIDE_ICONS（唯一来源）。用户 2026-10-02 要求两处图案一致。
-      // 名字由按钮自己的 aria-label 承担，所以 svg 是 aria-hidden。
       editBtn.innerHTML = geoguideIconSvg('edit');
       if (closeBtn) {
         closeBtn.parentNode.insertBefore(editBtn, closeBtn);
@@ -997,9 +963,6 @@ function openModal(region) {
     editBtn.href = '/submit?edit=' + region.id;
 
     // Show buttons together after lazy check.
-    // 国家范围条目不参与对比（compare.js 的 addToCompare 也会拒绝它）——藏掉按钮，
-    // 免得点下去毫无反应，那比没有按钮更让人困惑。判断放在这里而不是上面一次性设置，
-    // 因为 showActions 才是这条路径上最后写 display 的地方，别处设了也会被它覆盖。
     function showActions(showEdit) {
       if (openGen !== _modalOpenGen) return;
       compareBtn.style.display = (region.scope === 'country') ? 'none' : '';
@@ -1021,7 +984,6 @@ function openModal(region) {
     }
   }
 
-  // 标签
   tags.innerHTML = '';
   if (region.tags && region.tags.length) {
     region.tags.forEach(function(t) {
@@ -1043,7 +1005,6 @@ function openModal(region) {
       : html;
   }
 
-  // Markdown 教学文本
   desc.innerHTML = '';
   if (region.description) {
     desc.innerHTML = renderMarkdownSafe(region.description);
@@ -1051,7 +1012,6 @@ function openModal(region) {
 
   var descContainer = document.getElementById('modal-desc');
 
-  // Detailed description — 默认折叠的下拉区，非空时才显示，避免占用空间
   var oldDetail = descContainer.parentNode.querySelector('.modal__detailed');
   if (oldDetail) oldDetail.remove();
   var detail = null;
@@ -1070,13 +1030,11 @@ function openModal(region) {
     detail.appendChild(detailBody);
     descContainer.insertAdjacentElement('afterend', detail);
 
-    // Translation toggle — detailed description（放在展开区内，展开后才可见）
     _buildTranslateToggle(region.id, 'detail', region.detailed_description, function(translated) {
       detailBody.innerHTML = renderMarkdownSafe(translated);
     }, detail, detailBody);
   }
 
-  // Translation toggle — description（紧跟 short description）
   var oldToggleRow = descContainer.parentNode.querySelector('.modal__toggle-row');
   if (oldToggleRow) oldToggleRow.remove();
   var toggleRow = document.createElement('div');
@@ -1090,7 +1048,6 @@ function openModal(region) {
     descContainer.insertAdjacentElement('afterend', toggleRow);
   }
 
-  // 图片
   gallery.innerHTML = '';
   if (region.image) {
     const figure = document.createElement('figure');
@@ -1106,13 +1063,11 @@ function openModal(region) {
     gallery.appendChild(figure);
   }
 
-  // 贡献者
   source.innerHTML = '';
   if (region.source) {
     source.innerHTML = '<span class="modal__source-label">贡献者：</span>' + escapeHtml(region.source);
   }
 
-  // 提交者
   var submittedEl = document.getElementById('modal-submitted');
   submittedEl.innerHTML = '';
   if (region.submitted_by) {
@@ -1134,12 +1089,7 @@ function openModal(region) {
     }
   }
 
-  // 来源标注（plonkit / rmrg / geohints / other）—— buildSourceBadge 统一生成，
-  // 未标注时返回 null，这里整块不渲染。重开弹窗要先把上一次的行摘掉。
   //
-  // 位置：紧贴在 reactions 行**上方**。这段必须写在 reactions 行创建之后 ——
-  // 首次打开时那个节点还不存在，先插入就没有参照物可插。顺带一提，旧版是
-  // appendChild 到左栏末尾，于是徽章一直挂在 reactions 下面。
   var oldSourceBadge = reactionsRow.parentNode.querySelector('.modal__source-badge');
   if (oldSourceBadge) oldSourceBadge.remove();
   var sourceBadge = buildSourceBadge(region.source_type, region.source_url);
@@ -1159,11 +1109,6 @@ function openModal(region) {
     window._renderReactionRow(reactionsRow, region.id, data);
     // Override container class back to modal layout
     reactionsRow.className = 'modal__reactions';
-    // 这里曾有五行给「登录/加载提示」加 `grid-column:1/-1`（后改 flex-basis）的代码，
-    // 2026-10-04 删掉 —— 它是**死代码**：:1007 那个 "Loading reactions..." 确实是真
-    // <span> 直接子节点，但 `_renderReactionRow` 开头的 `container.innerHTML = ''`
-    // 在本行之前就把它清掉了，查询恒为 null（插桩实测 3 次全 null，子节点恒为
-    // [DIV, BUTTON×6]）。删之前它唯一的效果是命中第一颗按钮内部的计数 span。
     // Sync favorite star from the same per-region response
     if (_favBtn && _favBtn._regionId === region.id) {
       _favBtn._authed = !!data.authenticated;
@@ -1210,19 +1155,16 @@ function openModal(region) {
     }
   }
 
-  // 清除待执行的关闭计时器，防止竞态
   if (modal._closeTimer) {
     clearTimeout(modal._closeTimer);
     modal._closeTimer = null;
   }
 
-  // 显示
   modal.hidden = false;
   backdrop.hidden = false;
   backdrop.removeAttribute('aria-hidden');
   document.body.style.overflow = 'hidden';
 
-  // 入场动画
   requestAnimationFrame(function() {
     modal.classList.add('is-open');
     backdrop.classList.add('is-open');
@@ -1237,14 +1179,9 @@ function openModal(region) {
     window.history.replaceState({ regionId: region.id }, '', url.toString());
   }
 
-  // 焦点管理 — 聚焦弹窗容器（tabindex="-1"）而非关闭按钮，避免程序化聚焦
-  // 触发 :focus-visible 绿色外框（新页面加载后浏览器会把 script focus 当键盘输入）
   document.getElementById('modal').focus();
 }
 
-/**
- * 关闭弹窗
- */
 function closeModal() {
   const modal = document.getElementById('modal');
   const backdrop = document.getElementById('backdrop');
@@ -1266,7 +1203,6 @@ function closeModal() {
   modal.classList.remove('is-open');
   backdrop.classList.remove('is-open');
 
-  // 关闭弹窗时隐藏重叠标签栏（若存在）
   if (window.hideOverlapTabs) window.hideOverlapTabs();
 
   // Remove region param from URL
@@ -1276,7 +1212,6 @@ function closeModal() {
     window.history.replaceState({}, '', url.toString());
   }
 
-  // 等动画结束再隐藏
   // Cancel pending Street View load
   if (_streetviewDebounce) {
     clearTimeout(_streetviewDebounce);
@@ -1304,7 +1239,6 @@ function closeModal() {
     if (!document.querySelector('.compare-overlay')) {
       document.body.style.overflow = '';
     }
-    // 停止渲染街景：清空 iframe 容器并丢弃在途加载
     _svShowToken++;
     var svPano = document.getElementById('streetview-pano');
     if (svPano) svPano.innerHTML = '';
@@ -1346,15 +1280,12 @@ function toggleFullscreen() {
 }
 
 document.addEventListener('DOMContentLoaded', function() {
-  // 关闭按钮
   document.getElementById('modal-close').addEventListener('click', closeModal);
 
-  // 点击遮罩关闭
   document.getElementById('backdrop').addEventListener('click', function(e) {
     if (e.target === e.currentTarget) closeModal();
   });
 
-  // Escape 键 — exit fullscreen first, or close modal
   document.addEventListener('keydown', function(e) {
     var modal = document.getElementById('modal');
     if (e.key === 'Escape' && !modal.hidden) {

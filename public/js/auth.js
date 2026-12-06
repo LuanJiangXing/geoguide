@@ -227,8 +227,6 @@
       links.appendChild(loginLink);
     }
 
-    // 主题切换按钮。⚠️ 必须挂在这里，不能写在 HTML 的 <nav> 里 ——
-    // 本函数上面那句 `nav.innerHTML = ''` 会把写死的节点全抹掉。
     if (window.__theme && window.__theme.mount) window.__theme.mount(links);
 
     nav.appendChild(links);

@@ -13,13 +13,7 @@
        requests — they are deliberately absent. -->
   <link rel="preconnect" href="https://unpkg.com" />
   <link rel="dns-prefetch" href="https://tile.openstreetmap.org" />
-  <!-- 国旗（卡片第二行）。按上面那条规矩：图片源只 dns-prefetch，不占一条会闲置的连接。 -->
   <link rel="dns-prefetch" href="https://flagcdn.com" />
-  <!-- 顺序要紧：leaflet.css 在前、style.css 在后，和 explore.html 一致。
-       leaflet.css 里 `.leaflet-bar a` 会写 display:block，我们靠
-       `.leaflet-control-zoom a`（同优先级）写 display:flex 来居中 +/-。
-       顺序反了 leaflet 就反超，+/- 会被它的 line-height:30px 顶到盒子上半部分
-       （实测字形中心偏高 7px，盒子本身仍是 44x44）。 -->
   <script src="js/theme.js?v=3"></script>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <link rel="stylesheet" href="css/style.css?v=213" />
@@ -30,17 +24,10 @@
   </nav>
 
   <div id="my-submissions-content" style="display:none;">
-  <!-- 这一列的最大宽度写在 style.css 的 .my-submissions 里。以前是内联 style：
-       内联样式在级联里高于任何样式表规则，放大态要放宽它就必须先搬出来。 -->
   <main class="my-submissions">
     <h1 style="font-family:var(--font-display);font-size:24px;margin-bottom:8px;">My Submissions</h1>
     <div id="toast" class="toast" hidden></div>
 
-    <!-- 三行筛选键拼成一整块分段控件（行内 gap 0、行间 -1px 让边框重合）。
-         具体几何全在 style.css 的「My Submissions 筛选键」一节，这里不再写内联 margin ——
-         内联样式会盖过后面的样式表规则，上一轮已经踩过一次。 -->
-    <!-- 视图切换（List/Map）。必须留在 #controls-wrap 外面：地图视图下 controls-wrap
-         整个隐藏，而它是切回 List 的唯一入口。 -->
     <div class="review-tabs__row" id="view-tabs">
       <button class="review-tab is-active" data-view="list">List</button>
       <button class="review-tab" data-view="map">Map</button>
@@ -60,8 +47,6 @@
         <button class="review-tab" data-status="approved">Approved</button>
         <button class="review-tab" data-status="rejected">Rejected</button>
       </div>
-      <!-- 搜索 / 排序 / 国家筛选：原来和 status-tabs 挤在同一行，现在独立成行，
-           边缘不再和上面的分段块参差。 -->
       <div class="my-filter-row">
         <button class="sort-toggle" id="sort-toggle" title="Sort by submission time">Newest first ▾</button>
         <div class="country-filter" id="country-filter" hidden>
@@ -71,10 +56,6 @@
           </button>
           <div class="country-filter__menu" id="country-filter-menu"></div>
         </div>
-        <!-- 搜索放大镜。放在这一行的最后一个筛选控件之后、notes 链接之前：notes 有
-             margin-left:auto 顶着行尾，所以放大镜右侧直到 notes 之间那段空白正好用来展开输入框，
-             不会盖住排序 / 国家两个可点按钮（放行首就会盖住）。
-             开关逻辑在 js/search-chip.js，与 explore 共用同一份实现。 -->
         <div class="search-chip" id="name-search-chip">
           <button type="button" class="search-chip__toggle" id="name-search-toggle"
                   aria-label="Search by name" aria-expanded="false" aria-controls="name-search"
@@ -95,7 +76,6 @@
             </button>
           </div>
         </div>
-        <!-- 从 h1 下面搬过来的：放在筛选栏的右端，靠 margin-left:auto 顶到行尾 -->
         <a class="country-notes-link" href="/profile#notes-card" data-tooltip="Write an overview for your submissions by country" aria-label="Edit country notes — write an overview for your submissions by country">
           <span>Edit country notes</span>
           <span aria-hidden="true" style="color:var(--ink-faded);margin-left:6px;">→</span>
@@ -146,8 +126,6 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://unpkg.com/leaflet.gridlayer.googlemutant@0.16.0/dist/Leaflet.GoogleMutant.js"></script>
   <script src="js/basemap.js?v=4"></script>
-  <!-- 放大镜的开关逻辑，与 explore 共用同一份。必须在标记之后、页面主脚本之前：模块靠
-       querySelector 找 .search-chip，早于标记就是空转（且不报错）。 -->
   <script src="js/search-chip.js?v=2"></script>
   <script>
     var submissionsCache = {};
@@ -172,19 +150,14 @@
     var myMapLayers = null;     // L.LayerGroup holding all submission geometries
     var myMapInitialized = false;
     var myMapSubmissionLayers = []; // L.GeoJSON layers for rendered submissions (dot/pin refresh)
-    var mapExpandBtn = null;    // 地图放大按钮，initMap 里惰性创建
+    var mapExpandBtn = null;
 
     var ICON_EXPAND = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>';
     var ICON_SHRINK = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 14 10 14 10 20"></polyline><polyline points="20 10 14 10 14 4"></polyline><line x1="14" y1="10" x2="21" y2="3"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>';
 
-    // 放大 / 收回地图。放在顶层而不是 initMap 里：它不只是地图的事 —— 还要给 body 打
-    // is-map-large，配合 style.css 末尾那条规则放宽 <main> 的 max-width（地图是
-    // width:100%，只加高的话宽度被这一列卡死，就是「只有上下变宽」那个 bug）。
-    // 必须在地图可见时调用：invalidateSize() 读的是容器的 clientHeight，容器
-    // display:none 时读到 0，Leaflet 会把尺寸记成 0，再切回地图视图就是空白。
     function setMapLarge(large) {
       var wrap = document.getElementById('my-map-wrap');
-      if (wrap.classList.contains('is-large') === large) return; // 幂等，省掉多余的 invalidateSize
+      if (wrap.classList.contains('is-large') === large) return;
       wrap.classList.toggle('is-large', large);
       document.body.classList.toggle('is-map-large', large);
       if (mapExpandBtn) {
@@ -194,8 +167,6 @@
         mapExpandBtn.setAttribute('aria-label', label);
         mapExpandBtn.setAttribute('aria-expanded', large ? 'true' : 'false');
       }
-      // 容器尺寸变了，必须让 Leaflet 重算，否则瓦片仍按旧尺寸铺。
-      // #my-map 上没有 height 过渡，所以这里读到的就是最终值，无需等 transitionend。
       if (myMap) myMap.invalidateSize();
     }
 
@@ -276,8 +247,6 @@
       };
     }
 
-    // 列表请求的 URL 只在这一个地方拼。预取的缓存键就是它 —— 两处各拼一遍的话，
-    // 只要有一处多带/少带一个参数，预取就会永远命中不了，而且静默无效。
     function listUrl(status, page, sort) {
       return '/api/user-submissions?status=' + encodeURIComponent(status)
         + '&sort=' + sort
@@ -287,7 +256,6 @@
         + (selectedCountry ? '&country=' + encodeURIComponent(selectedCountry) : '');
     }
 
-    // 服务端来的数字字段统一成 Number，避免 '0' / 0 两种形态在比较里翻车。
     function normalizeRows(list) {
       return (list || []).map(function(obj) {
         return Object.assign({}, obj, {
@@ -298,11 +266,8 @@
       });
     }
 
-    // 排序键的两个方向各自的「第 1 页」都存这里，键就是 listUrl() 的输出。
-    // 点排序键时先看这里：已就绪 → 直接渲染（零延迟）；在飞 → 等它。
     var _page1 = Object.create(null);
 
-    // 取该 url 的第 1 页；已在飞或已就绪就不再发第二个请求。
     function fetchPage1(url) {
       var entry = _page1[url];
       if (entry) return entry.promise;
@@ -310,23 +275,19 @@
       entry.promise = fetch(url)
         .then(function(r) { return r.ok ? r.json() : null; })
         .then(function(d) { if (d) entry.data = d; return d; })
-        .catch(function() { return null; });   // 预取失败无所谓：点击时回落到正常重取
+        .catch(function() { return null; });
       return entry.promise;
     }
 
-    // 筛选条件换了，旧键全部作废。纯粹是卫生问题，不清也不会误命中。
     function clearPage1Cache() {
       _page1 = Object.create(null);
     }
 
-    // 把另一种排序方向的第 1 页备好，让下次点排序键是瞬时的。
     function prefetchAltSort(status) {
-      // 一页装得下时走本地反转，连请求都不发，没必要预取。
       if ((submissionsTotal[totalKey(status)] || 0) <= PAGE_SIZE) return;
       fetchPage1(listUrl(status, 1, currentSort === 'newest' ? 'oldest' : 'newest'));
     }
 
-    // 把一页结果铺进当前 tab 的缓存并渲染。命中缓存与「等在飞的预取」两条路都走它。
     function applyPage1(eff, d, sortOverride) {
       var sortVal = sortOverride || currentSort;
       currentPage = 1;
@@ -348,8 +309,6 @@
       // Show/hide status row
       var statusRow = document.getElementById('status-tabs');
       if (statusRow) statusRow.style.display = (vis === 'active') ? '' : 'none';
-      // 这一块的底边换人了：status 行藏起来时由 visibility 行收底，下角要跟着圆起来。
-      // 圆角规则读这个类，见 style.css「My Submissions 筛选键」。
       document.body.classList.toggle('is-status-hidden', vis !== 'active');
       reloadList(effectiveStatus());
     }
@@ -364,7 +323,6 @@
       reloadList(effectiveStatus());
     }
 
-    // 国家菜单与列表并行取（已命中 countryFilterCache 时同步校验 selectedCountry，零延迟）。
     function reloadList(eff) {
       clearPage1Cache();
       if (countryFilterCache[eff]) {
@@ -414,7 +372,6 @@
       });
     }
 
-    // 跨 Tab/视图增量同步缓存：只向「已从服务端加载过」的目标缓存插入，避免造出残缺假缓存。
     function moveInCache(item, targetScope, options) {
       var opts = options || {};
       var statusScope = (item.status === 'approved' || item.status === 'rejected') ? item.status : 'pending';
@@ -437,7 +394,6 @@
         targetScopes = [targetScope];
       }
 
-      // 1. 从受影响的来源缓存移除，并精确扣减 total
       var removedFrom = Object.create(null);
       Object.keys(submissionsCache).forEach(function(k) {
         var parsed = parseCacheKey(k);
@@ -463,9 +419,7 @@
         }
       });
 
-      // 2. 向「已经从服务端完整加载过」的目标缓存按序插入，并递增 total
       targetScopes.forEach(function(sc) {
-        // 有搜索关键词的缓存直接作废，不尝试在前端匹配 SQL LIKE
         Object.keys(submissionsCache).forEach(function(k) {
           var p = parseCacheKey(k);
           if (p.status === sc && p.q) delete submissionsCache[k];
@@ -498,9 +452,7 @@
         });
       });
 
-      // 3. 同步国家筛选缓存与草稿检测缓存
       sourceScopes.forEach(function(sc) {
-        // 仅当该 scope 一页装得下且已无同国条目，或存在多页不确定时，才失效其国家缓存
         var fullKey = cacheKey(sc, 1, currentSort, '', '');
         var tk = totalKey(sc, '', '');
         if (countryFilterCache[sc]) {
@@ -531,7 +483,6 @@
         }
       }
 
-      // 4. 同步地图缓存（若未由地图视图主动传入 skipMapSync）
       if (!opts.skipMapSync && mapSubmissionsCache) {
         if (targetScope === null) {
           mapSubmissionsCache = mapSubmissionsCache.filter(function(x) { return x.id !== item.id; });
@@ -692,24 +643,15 @@
       });
     });
 
-    // Sort toggle — 三档，由快到慢：
-    //   1. 一页装得下 → 本地反转，不发请求。
-    //   2. 这个方向的第 1 页已在 _page1 里 → 已就绪就直接渲染（零延迟）；
-    //      在飞就等它 —— 等的那段时间旧行留在原地，**不白屏**。
-    //   3. 这个方向从没取过 → 回页 1 重取（loadTab 会藏列表、显示 "Loading..."）。
-    // 第 2 档是 2026-09-28 加的，见 _page1 上面那段注释：原来只有 1 和 3，而那趟往返在观感上
-    // 就是一秒白屏；更要命的是只要点得比一个往返快就永远跳不过它。
     document.getElementById('sort-toggle').addEventListener('click', function() {
       var eff = effectiveStatus();
       var prevSort = currentSort;
-      // 先算切换后的方向：下面的 URL 必须按新排序拼，否则永远匹配不上 _page1 的键。
       var nextSort = prevSort === 'newest' ? 'oldest' : 'newest';
       var url = listUrl(eff, 1, nextSort);
 
       currentSort = nextSort;
       this.textContent = currentSort === 'newest' ? 'Newest first ▾' : 'Oldest first ▾';
 
-      // 若目标排序第 1 页已在列表中缓存，直接渲染
       var nextKey = cacheKey(eff, 1, nextSort);
       if (submissionsCache[nextKey]) {
         currentPage = 1;
@@ -731,12 +673,11 @@
       var entry = _page1[url];
       if (entry && entry.data) {
         applyPage1(eff, entry.data, nextSort);
-        prefetchAltSort(eff);            // 立刻为反方向补一次，来回切换都保持瞬时
+        prefetchAltSort(eff);
         return;
       }
 
       if (entry) {
-        // 预取还在飞。等它，别掉到第 3 档 —— 那会把列表整块藏掉，正是要治的白屏。
         entry.promise.then(function(d) {
           if (!d || currentSort !== nextSort || effectiveStatus() !== eff) return;
           applyPage1(eff, d, nextSort);
@@ -758,7 +699,7 @@
         var nextQ = self.value.trim();
         if (nextQ === nameFilter) return;
         nameFilter = nextQ;
-        clearPage1Cache();   // q 变了，旧键全作废（理由同 reloadList）
+        clearPage1Cache();
         currentPage = 1;
         loadTab(effectiveStatus(), 1);
       }, 250);
@@ -806,7 +747,7 @@
           if (selectedCountry === cid) return;
           selectedCountry = cid;
           updateFilterUI();
-          clearPage1Cache();   // country 变了，旧键全作废（理由同 reloadList）
+          clearPage1Cache();
           currentPage = 1;
           loadTab(effectiveStatus(), 1);
         });
@@ -873,7 +814,6 @@
       var force = opts && opts.force;
       var key = cacheKey(status, pageNum, currentSort);
 
-      // 命中完整缓存：零网络请求直接渲染
       if (!force && submissionsCache[key]) {
         loading.style.display = 'none';
         error.style.display = 'none';
@@ -883,7 +823,6 @@
         return;
       }
 
-      // 命中第 1 页预取缓存
       if (!force && pageNum === 1) {
         var prefetched = _page1[listUrl(status, 1, currentSort)];
         if (prefetched && prefetched.data) {
@@ -927,7 +866,6 @@
             : rows.length;
           if (reqSeq !== _loadTabSeq || status !== effectiveStatus() || pageNum !== currentPage) return;
           loading.style.display = 'none';
-          // 顺手把另一种排序方向的第 1 页取回来，让下次点排序键是瞬时的。
           if (pageNum === 1) prefetchAltSort(status);
           // When loading All tab, also fetch pending in background so draft-detection works
           if (status === 'all') ensurePendingDrafts();
@@ -981,8 +919,6 @@
 
     function renderFromCache() {
       if (currentView !== 'list') return;
-      // 整块重建会把触发按钮连同它所在的卡片一起换掉，菜单却还挂在 body 上 ——
-      // 不关掉就成了一个悬空的、指向已消失卡片的浮层。
       closeDownloadMenu();
       var results = document.getElementById('my-results');
       var empty = document.getElementById('my-empty');
@@ -1073,66 +1009,44 @@
         results.appendChild(item);
       });
 
-      // 标签裁剪依赖布局结果，所以只能等卡片都进 DOM 之后统一跑一遍
-      // （不是每建一张跑一次 —— 那会在每张卡上触发一次重排）。
       trimAllTagRows();
     }
 
-    // ===== 标签裁剪：放不下就丢，且要丢**整颗** =====
-    // 纯 CSS 做不到：flex 容器 overflow:hidden 只会裁出半颗标签，比不放还难看，
-    // 而且「半颗」在视觉上会被读成一个完整的短标签。按数量截断（:nth-child）
-    // 也不是这个需求 —— 那是「最多 N 个」，不是「放得下就放」。
-    // 所以渲染完成后按几何量测，把右边缘超出容器的标签整颗移除。
     function trimTagRow(line2) {
       var tags = line2.querySelector('.review-item__tags');
       if (!tags || !tags._all) return;
-      // 先按数据重建 —— 否则「缩窄 → 丢标签 → 再拉宽」之后标签回不来。
       tags.textContent = '';
       tags._all.forEach(function(n) { tags.appendChild(makeTagEl(n)); });
 
       var limit = tags.getBoundingClientRect().right;
-      if (!limit) return;   // 容器不可见时 rect 全 0，会把标签全丢光
+      if (!limit) return;
       var kids = tags.children, kill = [];
       for (var i = 0; i < kids.length; i++) {
-        // getBoundingClientRect 不受祖先 overflow 裁剪影响 —— 溢出到右边的标签
-        // 报的是它的自然位置，正是要跟 limit 比的那个数。
         if (kids[i].getBoundingClientRect().right > limit + 0.5) kill.push(kids[i]);
       }
-      // 读全部做完再写：循环里一边读一边移除会每轮触发一次重排。
       kill.forEach(function(el) { el.remove(); });
     }
 
     function trimAllTagRows() {
       var results = document.getElementById('my-results');
       if (!results) return;
-      // 容器不可见（display:none）时所有 rect 都是 0 —— 那种情况下裁剪会把标签
-      // **全丢光**。渲染前 results.style.display = '' 那条必须保持，这道闸是它的兜底。
       if (results.getBoundingClientRect().width === 0) return;
       var lines = results.querySelectorAll('.review-item__line2');
       for (var i = 0; i < lines.length; i++) trimTagRow(lines[i]);
     }
 
-    // 窗口变窄/变宽都可能改变「放得下几个标签」，防抖重排一次。
     var tagTrimTimer = null;
     window.addEventListener('resize', function() {
       clearTimeout(tagTrimTimer);
       tagTrimTimer = setTimeout(trimAllTagRows, 150);
     });
 
-    // 国旗数据是异步到的（utils.js 的 /api/countries），在此之前渲染的卡片只有国家名。
-    // 数据一到就整列表重渲染一遍 —— renderFromCache 从缓存重建，顺带把国旗和标签
-    // 裁剪一起做对，不需要单独写「补旗」逻辑。一页只来一次，18 张卡可以接受。
     window.addEventListener('countries-ready', function() {
       if (currentView !== 'list') return;
-      // 这个 tab 还没取过数就什么都别做：否则会把「还没加载完」误判成
-      // 「这个分类下没有提交」，闪一下空态（同样的守卫在 _authReady 之后那处已有先例）。
       if (!submissionsCache[cacheKey(effectiveStatus())]) return;
       renderFromCache();
     });
 
-    // 来源标注徽章 —— 三个卡片构造函数（active / hidden / trash）共用。
-    // 用 DOM append 而不是拼字符串：徽章的 href 来自提交内容，不能进 innerHTML。
-    // 未标注时不渲染，不留空位。
     function appendSourceBadge(infoEl, s) {
       var badge = buildSourceBadge(s.source_type, s.source_url);
       if (!badge) return;
@@ -1142,13 +1056,8 @@
       infoEl.appendChild(wrap);
     }
 
-    // 两种下载格式的全部差异都在这张表里。**只写差异**，流程（fetch → 取消语义 →
-    // picker 兑底）两种格式共用一份 —— 见 downloadSubmission。
     //
-    // full 的 query 留空：服务端 `format` 省略时默认就是 'full'。多传一个
-    // `&format=full` 只会让 URL 更长，还让「默认值可信」这条契约少一个消费者。
     var DOWNLOAD_FORMATS = {
-      // 完整导出：13 键信封（内容 + 地理 + 出处 + 元信息）。
       full: {
         query: '',
         ext: '.json',
@@ -1156,7 +1065,6 @@
         pickerDesc: 'JSON',
         pickerAccept: { 'application/json': ['.json'] }
       },
-      // 简易下载：**裸 geometry**，扩展名与 MIME 都按 GeoJSON 走。
       geojson: {
         query: '&format=geojson',
         ext: '.geojson',
@@ -1166,8 +1074,6 @@
       }
     };
 
-    // 文件名：geoguide_<提交名><扩展名>。剔控制字符 → 路径分隔符与 `..` 换掉 →
-    // 空白折叠 → 截断。中文不转写，原样保留。
     function exportFilename(name, ext) {
       var slug = String(name || '')
         .replace(/[\u0000-\u001f\u007f]/g, '')
@@ -1188,11 +1094,9 @@
       document.body.appendChild(a);
       a.click();
       a.remove();
-      URL.revokeObjectURL(href);   // 漏了会一直占内存
+      URL.revokeObjectURL(href);
     }
 
-    // format: 'full'（默认）| 'geojson'。两者**只差这三个值**（URL 尾巴 / 扩展名 /
-    // MIME 与 picker 的 accept），下面整段流程共用。
     function downloadSubmission(id, name, format) {
       var fmt = DOWNLOAD_FORMATS[format] || DOWNLOAD_FORMATS.full;
       fetch('/api/user-submissions?action=export&id=' + encodeURIComponent(id) + fmt.query)
@@ -1204,12 +1108,7 @@
           var text = JSON.stringify(data, null, 2);
           var filename = exportFilename(name, fmt.ext);
 
-          // Chromium-only：真正的系统「另存为」，用户自己挑文件夹。
-          // Firefox / Safari 没有这个 API，直接落到 <a download>。
           //
-          // 顺序有讲究：picker 需要「瞬时用户激活」（点完约 5 秒内）。先 fetch 仍在这个
-          // 窗口内 —— 同源小请求，几百毫秒。反过来先弹窗的话，一旦 fetch 失败，用户已经
-          // 挑好了位置却只得到一个空文件。
           if (!window.showSaveFilePicker) {
             saveViaAnchor(text, filename, fmt.mime);
             return;
@@ -1222,10 +1121,8 @@
               return w.write(text).then(function() { return w.close(); });
             });
           }).catch(function(err) {
-            // AbortError = 用户按了取消。那不是失败，而且**绝不能**顺势退回普通下载 ——
-            // 那等于照存不误，跟「取消」的意思正好相反。
             if (err && err.name === 'AbortError') return;
-            saveViaAnchor(text, filename, fmt.mime);   // picker 被策略挡掉等
+            saveViaAnchor(text, filename, fmt.mime);
           });
         })
         .catch(function() {
@@ -1233,22 +1130,11 @@
         });
     }
 
-    // ===== 下载选项菜单（Full JSON / GeoJSON only）=====
-    // 2026-10-02 用户要求「加一个选项」，并选了「点下载图标弹菜单」这一种。
     //
-    // ⚠️ 菜单**不能**放在卡片里：`#my-submissions-content .review-item` 是
-    // `overflow: hidden`（右上角三角能贴着圆角被裁掉的前提），浮层会被裁掉半截。
-    // 所以菜单挂在 `document.body` 上 + `position: fixed`，位置由触发按钮的
-    // getBoundingClientRect 算出来 —— 与 contributors.js 的贡献者面板同一套做法。
-    // fixed 逃得掉 overflow 的前提是**祖先链上没有 transform/filter/will-change**
-    // （有的话那个祖先会成为包含块，照样裁）。已逐条核对 style.css 的
-    // body/html/.review-item/#my-results/#my-submissions-content，都没有。
     //
-    // 用单例而不是每张卡一个：列表每次渲染都是整块重建，逐卡挂 DOM 意味着每轮渲染
-    // 都要新建 + 回收，还得多挂 N 条 document 监听。单例只要一套。
     var _downloadMenuEl = null;
-    var _downloadMenuTrigger = null;   // 当前打开的触发按钮（用来收 aria-expanded / 还焦点）
-    var _downloadMenuTarget = null;    // { id, name }，从触发按钮上带过来
+    var _downloadMenuTrigger = null;
+    var _downloadMenuTarget = null;
 
     var DOWNLOAD_MENU_ITEMS = [
       { label: 'Full JSON', format: 'full' },
@@ -1269,7 +1155,6 @@
         item.setAttribute('role', 'menuitem');
         item.textContent = opt.label;
         item.addEventListener('click', function() {
-          // 先取出来再关：closeDownloadMenu 会清掉 _downloadMenuTarget。
           var target = _downloadMenuTarget;
           closeDownloadMenu();
           if (target) downloadSubmission(target.id, target.name, opt.format);
@@ -1277,8 +1162,6 @@
         menu.appendChild(item);
       });
 
-      // role="menu" 就欠着上下键这套键盘契约，不能不还（Escape 在 document 上统一处理）。
-      // Tab 不吞：只收起，让焦点照常往下走。
       menu.addEventListener('keydown', function(e) {
         var items = Array.prototype.slice.call(menu.querySelectorAll('.download-menu__item'));
         var i = items.indexOf(document.activeElement);
@@ -1294,9 +1177,6 @@
       return menu;
     }
 
-    // 位置：**优先向上开**。动作行贴着卡片底边，往下开必然压在下一排卡片上、
-    // 或者在末排直接顶出视口。上面塞不下才翻到下面。
-    // 右边缘对齐按钮右边缘（按钮就在卡片右下角），再夹回视口内。
     function positionDownloadMenu(btn) {
       var r = btn.getBoundingClientRect();
       var mh = _downloadMenuEl.offsetHeight;
@@ -1315,8 +1195,6 @@
       _downloadMenuTrigger = btn;
       _downloadMenuTarget = target;
       btn.setAttribute('aria-expanded', 'true');
-      // 先现身再量高：offsetHeight 对 display:none 恒为 0，位置会算飞。同一轮任务里
-      // 浏览器不会中途绘制，所以不存在「先在 0,0 闪一下」。
       _downloadMenuEl.hidden = false;
       positionDownloadMenu(btn);
       var first = _downloadMenuEl.querySelector('.download-menu__item');
@@ -1329,8 +1207,6 @@
       var wasInMenu = _downloadMenuEl.contains(document.activeElement);
       if (_downloadMenuTrigger) {
         _downloadMenuTrigger.setAttribute('aria-expanded', 'false');
-        // 焦点还回触发按钮，否则会掉到 body 上，键盘用户直接丢失位置。
-        // 只在焦点确实在菜单里时才还 —— 点外部关闭时焦点该跟着点到的地方走。
         if (wasInMenu) _downloadMenuTrigger.focus();
       }
       _downloadMenuTrigger = null;
@@ -1339,14 +1215,12 @@
 
     function toggleDownloadMenu(btn, target) {
       if (_downloadMenuTrigger === btn && _downloadMenuEl && !_downloadMenuEl.hidden) {
-        closeDownloadMenu();     // 再点一次 = 收起，与放大镜、国家筛选同一套开关语义
+        closeDownloadMenu();
         return;
       }
       openDownloadMenu(btn, target);
     }
 
-    // 点外部收起。触发按钮那条**不靠 stopPropagation**（虽然调用方确实 stop 了）——
-    // 显式比对触发按钮，免得将来有人挪走那个 stopPropagation 就静默失效。
     document.addEventListener('click', function(e) {
       if (_downloadMenuEl && _downloadMenuEl.contains(e.target)) return;
       if (_downloadMenuTrigger && _downloadMenuTrigger.contains(e.target)) return;
@@ -1357,17 +1231,9 @@
       if (e.key === 'Escape') closeDownloadMenu();
     });
 
-    // position: fixed 不跟着滚动走 —— 不关掉的话菜单会钉在原地、与触发按钮分家。
-    // capture: true 才吃得到内层滚动容器（列表自己滚的情况）。
     window.addEventListener('scroll', closeDownloadMenu, true);
     window.addEventListener('resize', closeDownloadMenu);
 
-    // ===== 卡片图标 =====
-    // 六个字形的 path 在 `js/utils.js` 的 `GEOGUIDE_ICONS` —— **唯一来源**。
-    // 弹窗的 Edit 按钮要用**同一支笔**（用户要求「和 my submissions 一样的图案」），
-    // 抄一份 path 到这里就是第二个同步点。
-    // 本文件只留两样：无障碍文案，以及只在本页出现的那个「有 detailed description」
-    // 字形（笔法共享靠 geoguideIconSvg，页内独有的造型不必进共享表）。
     var ICON_LABELS = {
       edit: 'Edit',
       hide: 'Hide',
@@ -1375,21 +1241,11 @@
       delete: 'Delete',
       restore: 'Restore',
       share: 'Share link',
-      // 这个图标现在**不直接下载**了，而是开一个「Full JSON / GeoJSON only」的菜单，
-      // 所以文案从 'Download as JSON' 改成 'Download options' —— 名字与实际行为对不上
-      // 是 2.5.3（Label in Name）那一类问题的近亲。
       download: 'Download options'
     };
 
-    // 「有 detailed description」那一行的小图标。design.md §8 给的六个字形里没有它
-    //（第六个是 download 的箭头，语义对不上；预览页当时临时借了它）。这里补一张折角纸页，
-    // 笔法与其余六个一致 —— 与「有正文」这件事对得上，也仍然是页内唯一这个形状。
     var ICON_DETAIL = '<path d="M6.5 3.5h7l4 4v13h-11z"/><path d="M13.5 3.5v4h4"/><path d="M9.2 12.6h5.6M9.2 16h3.6"/>';
 
-    // 动作行的图标键。32px 命中区（--compact 档：桌面 32px / 粗指针 44px，见
-    // .trellis/spec/frontend/touch-targets.md）、18px 字形、无底无框、颜色只在 hover
-    // 时出现 —— 与放大镜、旧下载图标同一族。**不要自己发明伪元素命中区**：
-    // 「命中区解耦」在 touch-targets.md 里是明确的暂缓项，分档表就是既有答案。
     function makeIconButton(kind, s) {
       var btn = document.createElement('button');
       btn.type = 'button';
@@ -1401,9 +1257,6 @@
       return btn;
     }
 
-    // 下载图标是**菜单触发器**，不是普通动作按钮。aria-haspopup/aria-expanded 由
-    // open/closeDownloadMenu 成对维护 —— 只在 makeIconButton 里写死 aria-expanded="false"
-    // 而没人翻它，读屏器会永远以为它是收起的。
     function makeDownloadButton(s) {
       var btn = makeIconButton('download', s);
       btn.setAttribute('aria-haspopup', 'menu');
@@ -1411,23 +1264,15 @@
       return btn;
     }
 
-    // ===== 卡片行构建：三个 tab 共用同一套行结构 =====
-    // 差别只在哪几行出现，不是三份各写一遍（design.md §2）。
-
-    // 右上角的实心三角。颜色由卡片上的 --status 供（CSS 一条规则吃遍四种状态）。
     function makeStatusTriangle(label) {
       var tri = document.createElement('span');
       tri.className = 'review-item__status';
-      // role="img" 不能少：没有 role 的元素上挂 aria-label 是**无效标注**，
-      // 读屏器不保证会念它。三角没有可见文字，WCAG 1.4.1（不能只用颜色传达信息）
-      // 就靠这一行 + title 满足。
       tri.setAttribute('role', 'img');
       tri.setAttribute('aria-label', label);
       tri.title = label;
       return tri;
     }
 
-    // 不可跳转的卡片标题上说明理由（R4）。按 bucket 取；approved 永远走链接那条分支。
     var NAME_LINK_SKIP_TITLE = {
       pending:  'Not on Explore yet — pending review',
       rejected: 'Not on Explore — this submission was rejected',
@@ -1435,21 +1280,13 @@
       trash:    'Not on Explore — this submission is in Trash'
     };
 
-    // /explore 的深链形状（R2）。country_id 可能为空 —— 那就整个省略 country 参数，
-    // 让 explore 的默认国家兜底，别拼出一个 country= 的空值。
     function exploreHref(s) {
       var href = '/explore?';
       if (s.country_id) href += 'country=' + encodeURIComponent(s.country_id) + '&';
       return href + 'region=' + encodeURIComponent(s.id);
     }
 
-    // 第一行：标题，单行省略。**只有 approved 的卡标题是真链接**（R1/R3）——
-    // 整张卡不做点击穿透，所以不成整卡可点。
     //
-    // 判据复用 submissionBucket：它的 approved 分支恰好等价于 /api/submissions 的
-    // 取数条件（status='approved' AND is_deleted=0 AND is_hidden=0），跳过去才接得住。
-    // **不要在这里自己拼一遍那三个条件** —— 那就成了第二个同步点。
-    // 代价是 submissionBucket 多了一个消费者，改它要想到这边。
     function buildNameLine(s) {
       var el = document.createElement('div');
       el.className = 'review-item__name';
@@ -1460,8 +1297,6 @@
         a.className = 'review-item__name-link';
         a.href = exploreHref(s);
         a.textContent = name;
-        // 后缀必须 .sr-only：无障碍名要**包含可见文字**（WCAG 2.5.3），
-        // 同时交代去处。它是 abspos，不参与行盒，省略号不受影响。
         var suffix = document.createElement('span');
         suffix.className = 'sr-only';
         suffix.textContent = ' — view on Explore';
@@ -1482,8 +1317,6 @@
       return el;
     }
 
-    // 第二行：国旗（无旗则退回国家名文字）+ 标签 + 右端的通知 chip。
-    // chips 一律 flex:0 0 auto —— 优先级是**先丢标签、不丢通知**。
     function buildLine2(s, chips) {
       var line = document.createElement('div');
       line.className = 'review-item__line2';
@@ -1494,9 +1327,6 @@
       }
       var countryName = (info && info.name) || countryNames[s.country_id] || s.country_id || 'South Africa';
       if (info && info.flag && !info.noFlag) {
-        // 国旗是装饰（alt="" + aria-hidden），国家名必须另挂在 title / aria-label 上 ——
-        // 否则只看得见一面旗，看不出是哪个国家。_countryMap 是异步到的，
-        // 数据未到或该国没有旗码时退回文字。
         var img = document.createElement('img');
         img.className = 'review-item__flag';
         img.src = 'https://flagcdn.com/w40/' + info.flag + '.png';
@@ -1516,8 +1346,6 @@
 
       var tags = document.createElement('div');
       tags.className = 'review-item__tags';
-      // 完整标签表存在元素上（JS 属性，不进 DOM、不序列化）：缩窄丢标签之后
-      // 再拉宽要能长回来，所以裁剪前按它重建一次。
       tags._all = Array.isArray(s.tags) ? s.tags.slice() : [];
       tags._all.forEach(function(t) { tags.appendChild(makeTagEl(t)); });
       line.appendChild(tags);
@@ -1533,9 +1361,6 @@
       return el;
     }
 
-    // 第二行右端的「小胶囊」chip（Has pending edit / Hidden）。**刻意不复用 .status-badge**：
-    // prd 的 AC3 要求卡片里不再存在 .status-badge 元素（旧的状态胶囊下台了），
-    // 而这两个是标签之外的另一种东西。配色抄自 .status-badge--* 的同一组值。
     function makeStatusChip(label, modifier) {
       var el = document.createElement('span');
       el.className = 'review-item__chip review-item__chip--' + modifier;
@@ -1543,7 +1368,6 @@
       return el;
     }
 
-    // 第三行：正文，两行截断（沿用现状的 .review-item__desc）。
     function buildDescLine(text) {
       var el = document.createElement('div');
       el.className = 'review-item__desc';
@@ -1551,9 +1375,6 @@
       return el;
     }
 
-    // 第四行：左端「有 detailed description」标记、右端六项 reaction 的「图标 + 计数」。
-    // 两端各自可选，都空时整行不渲染。计数走 utils.js 的 buildReactionCounts ——
-    // 与 profile 收藏卡共用一份，**只渲染非零项**（D6）。
     function buildMetaLine(s) {
       var hasDetail = !!(s.detailed_description && String(s.detailed_description).trim());
       var counts = buildReactionCounts(s);
@@ -1564,12 +1385,11 @@
       if (hasDetail) {
         var d = document.createElement('span');
         d.className = 'review-item__detail';
-        // 不是链接：本页没有详情视图，编辑入口是 Edit 按钮。
         d.innerHTML = geoguideIconSvg(ICON_DETAIL) + '<span>Detailed description</span>';
         meta.appendChild(d);
       }
       if (counts) {
-        counts.classList.add('review-item__counts');   // margin-left:auto → 贴右端
+        counts.classList.add('review-item__counts');
         meta.appendChild(counts);
       }
       return meta;
@@ -1583,7 +1403,6 @@
       return el;
     }
 
-    // 动作行。最后一个按钮由 CSS 的 :last-child 用 margin-left:auto 顶到右下角。
     function buildActions(s, kinds, handlers) {
       var actions = document.createElement('div');
       actions.className = 'review-item__actions';
@@ -1599,8 +1418,6 @@
       var item = document.createElement('div');
       item.className = 'review-item';
       item.id = 'submission-' + s.id;
-      // 三角色随数据走，CSS 里写不出来 —— 走内联自定义属性，一条规则吃遍四种状态
-      //（四个 class 要维护四份几乎相同的几何）。缺值时兜底 pending，与旧徽章一致。
       var statusKey = STATUS_FILL[s.status] ? s.status : 'pending';
       item.style.setProperty('--status', STATUS_FILL[statusKey]);
 
@@ -1694,8 +1511,6 @@
         }
       }));
 
-      // 三角在 DOM 里排最前（视觉上就在内容上方）。overflow:hidden 让它的直角
-      // 被卡片的圆角收掉 —— 见 style.css 那一节。
       item.appendChild(makeStatusTriangle(STATUS_LABEL[statusKey]));
       item.appendChild(info);
 
@@ -1706,16 +1521,12 @@
       var item = document.createElement('div');
       item.className = 'review-item';
       item.id = 'submission-' + s.id;
-      // 这里取 status 而不是 submissionBucket：那个函数会把 hidden 一律映射成灰色，
-      // 而 Hidden tab 上每张卡都是 hidden —— 灰色三角不携带任何信息，
-      // 状态（待审 / 通过 / 驳回）在这一页仍然有意义。
       var statusKey = STATUS_FILL[s.status] ? s.status : 'pending';
       item.style.setProperty('--status', STATUS_FILL[statusKey]);
 
       var info = document.createElement('div');
       info.className = 'review-item__info';
 
-      // Hidden 徽章保留，挪到第二行当作一个 chip（标题单行省略后它才不会被裁掉）。
       var chips = [makeStatusChip('Hidden', 'hidden')];
 
       info.appendChild(buildNameLine(s));
@@ -1725,9 +1536,6 @@
       if (meta) info.appendChild(meta);
       appendSourceBadge(info, s);
 
-      // 下载图标**必须在**：导出契约覆盖 active 与 hidden 两个 tab
-      //（submission-export.md R1），只有 Trash 不可下载。放在最后 → CSS 的
-      // :last-child 把它顶到右下角，与 active 卡一致。
       info.appendChild(buildActions(s, ['edit', 'unhide', 'download'], {
         edit: function(e) {
           e.preventDefault();
@@ -1764,7 +1572,6 @@
     function createTrashCard(s) {
       var item = document.createElement('div');
       item.className = 'review-item review-item--trash';
-      // trash 卡今天本来就不显示状态，三角一律走灰色那一档。
       item.style.setProperty('--status', STATUS_FILL.trash);
 
       var info = document.createElement('div');
@@ -1783,7 +1590,6 @@
       info.appendChild(buildDescLine('Deleted: ' + deletedDate));
       appendSourceBadge(info, s);
 
-      // **没有下载图标**：Trash 不可下载（submission-export.md 的契约，后端也返回 404）。
       info.appendChild(buildActions(s, ['restore', 'delete'], {
         restore: function(e) {
           e.preventDefault();
@@ -1801,7 +1607,6 @@
               }
             }).catch(function() {});
         },
-        // delete 与 delete-forever 共用同一个桶字形（两者永不同屏）。
         delete: function(e) {
           e.preventDefault();
           customConfirm('Permanently delete this submission? This cannot be undone.').then(function(ok) {
@@ -1826,11 +1631,8 @@
       return item;
     }
 
-
     // ---- Map view ----
 
-    // 状态 → 色值。**唯一来源**：地图视图的图钉与卡片右上角的三角都读这里。
-    // 照抄一份就是第二个同步点，本仓库已经有 SOURCE_RULES 两份和 OSM 瓦片 URL 两个前车之鉴。
     var STATUS_FILL = {
       pending:  '#f4d35e',
       approved: '#4a7c59',
@@ -1839,7 +1641,6 @@
       trash:    '#a0988a'
     };
 
-    // 状态 → 读屏 / 悬停用的词。三角没有可见文字，全靠这个（WCAG 1.4.1 不允许只用颜色）。
     var STATUS_LABEL = {
       pending:  'Pending',
       approved: 'Approved',
@@ -1849,7 +1650,6 @@
     };
 
     // Resolve a submission to its display bucket (Trash > Hidden > status).
-    // 色值走 STATUS_FILL；stroke 留在这里 —— 三角不描边，把它一起搬出去等于给不用的东西找个家。
     function submissionBucket(s) {
       if (Number(s.is_deleted) === 1) return { key: 'trash', label: 'Trash', fill: STATUS_FILL.trash, stroke: '#7a7265' };
       if (Number(s.is_hidden) === 1) return { key: 'hidden', label: 'Hidden', fill: STATUS_FILL.hidden, stroke: '#655c50' };
@@ -1872,10 +1672,7 @@
       return { type: 'FeatureCollection', features: features };
     }
 
-    // —— 微小提交圆点 + Point 图钉（与 explore 页 map.js 保持一致）——
-    // 屏幕外接框对角线小于此像素值时收成最小圆点
     var DOT_THRESHOLD_PX = 12;
-    // Point 几何缩放阈值：zoom <= 此级别时图钉收成圆点
     var POINT_DOT_ZOOM = 7;
 
     function geometryScreenDiagonalPx(map, geom) {
@@ -1915,7 +1712,6 @@
       }).addTo(myMap);
       L.control.scale({ imperial: false, metric: true, position: 'bottomleft' }).addTo(myMap);
 
-      // 地图放大 / 收回。放在 topleft，与 Leaflet 自带的 +/- 同列（右上角留给底图切换）。
       var ExpandControl = L.Control.extend({
         options: { position: 'topleft' },
         onAdd: function() {
@@ -1937,18 +1733,14 @@
       myMap.addControl(new ExpandControl());
 
       myMapLayers = L.layerGroup().addTo(myMap);
-      // 缩放结束后续点/图钉收拢状态（与 explore 页 map.js 的圆点逻辑保持一致）
       myMap.on('zoomend', function() {
         myMapSubmissionLayers.forEach(function(lyr) { refreshMyMapDot(lyr); });
       });
-      // 底图切换（OSM ↔ Google 道路图）
       if (typeof window.initBasemapSwitcher === 'function') {
         window.initBasemapSwitcher(myMap, osmLayer);
       }
     }
 
-    // 按每个 feature 刷新「最小圆点」与 Point 图钉的显示：线与多边形缩得足够小时收成圆点，
-    // Point 在 zoom <= POINT_DOT_ZOOM 时收成圆点（图钉隐藏）。
     function refreshMyMapDot(layer) {
       layer.eachLayer(function(l) {
         var dot = l._dot;
@@ -1973,11 +1765,6 @@
 
     // Fetch all of the user's submissions and render them on the map.
     //
-    // keepMap 区分两条调用路径，两者都满足「loading 和地图不同时出现」：
-    //   - 省略（进入地图视图）：地图上此刻什么都没有，藏掉它、只留 Loading，和列表视图的
-    //     loadTab()（loading 显示、内容隐藏，加载完再互换）同构。
-    //   - true（原地刷新：隐藏/删除后重画）：地图留着不动，**也不显示 Loading** ——
-    //     用户眼前已经有内容，把它藏起来再画回去只会白一下。
     function renderMapSubmissions(subs, preserveView) {
       myMapLayers.clearLayers();
       myMapSubmissionLayers = [];
@@ -2060,7 +1847,6 @@
         bounds.extend(layer.getBounds());
       });
       if (!preserveView && bounds.isValid()) {
-        // moveend 必须在 fitBounds 之前注册（fitBounds 在无动画或同范围时会同步触发 moveend）
         myMap.once('moveend', function() {
           myMapSubmissionLayers.forEach(function(lyr) { refreshMyMapDot(lyr); });
         });
@@ -2076,7 +1862,6 @@
       var mapEl = document.getElementById('my-map');
       mapError.style.display = 'none';
 
-      // 命中地图缓存：零请求，仅在列表发生过状态变更时原地重画图层
       if (mapSubmissionsCache !== null) {
         mapLoading.style.display = 'none';
         mapEl.style.display = '';
@@ -2127,7 +1912,6 @@
       var head = document.createElement('div');
       head.className = 'my-map-tooltip__head';
 
-      // 只有已过审（approved）的卡片标题允许点击跳转 Explore，其余所有状态均为纯文本
       var title;
       if (bucket.key === 'approved') {
         title = document.createElement('a');
@@ -2287,10 +2071,6 @@
       });
       var controls = document.getElementById('controls-wrap');
       var mapWrap = document.getElementById('my-map-wrap');
-      // 放大态会放宽 <main> 的 max-width，只在（且仅在地图视图下）生效，否则切回列表时
-      // 卡片会被地图的放大状态一起拉宽。这里**不**调 setMapLarge(false)：地图自己的放大
-      // 状态要留着（切回来还是放大的），而且此刻容器即将 display:none，
-      // invalidateSize() 会读到 0。
       document.body.classList.toggle('is-map-view', view === 'map');
       if (view === 'list') {
         controls.style.display = '';
@@ -2305,8 +2085,6 @@
         document.getElementById('my-empty').style.display = 'none';
         document.getElementById('my-error').style.display = 'none';
         mapWrap.style.display = '';
-        // initMap() 必须在 #my-map 可见时跑，否则 Leaflet 量到的容器尺寸是 0。
-        // 它紧接着就会被 loadMapSubmissions() 藏起来等数据 —— 中间是同步的，不会闪。
         var mapEl = document.getElementById('my-map');
         mapEl.style.display = '';
         if (!myMapInitialized) {
@@ -2314,7 +2092,7 @@
           try {
             initMap();
           } catch (e) {
-            mapEl.style.display = 'none'; // 初始化失败就只留错误信息，不留一张空地图
+            mapEl.style.display = 'none';
             var initErr = document.getElementById('my-error');
             initErr.textContent = 'Map failed to load. Please check your connection and reload the page.';
             initErr.style.display = 'block';
@@ -2324,7 +2102,6 @@
         loadMapSubmissions();
       }
     }
-
 
   </script>
 <script>(function(){var p=location.pathname;fetch('/api/pageview?page='+encodeURIComponent(p),{method:'POST'})})();</script>

@@ -1,8 +1,3 @@
-/**
- * GeoGuide Explore Country Scope Toggle
- * 切换探索页地图提交展示范围：全量漫游 ('all') vs 仅当前国家 ('current')
- * 并持久化到 localStorage['geoguide:explore_country_scope']
- */
 (function() {
   'use strict';
 

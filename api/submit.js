@@ -188,19 +188,12 @@ module.exports = async function handler(req, res) {
       if (!req.body) return res.status(400).json({ error: 'Missing request body' });
       let { name, description, detailed_description, tags, geojson, streetview, link, country_id, source_type, source_url } = req.body;
 
-      // 提交范围：'region'（默认，国家下属的具体小区域，需要几何）
-      //         | 'country'（整个国家/区域的 meta，不需要任何几何）。
-      // 必须在几何校验**之前**解析出来 —— 它决定了几何是不是必填。
-      // **创建后不可更改**：下面每个 UPDATE 都故意不写这一列，草稿行从目标行继承。
       var scope = (req.body.scope === 'country') ? 'country' : 'region';
 
       if (!name || !description || !link) {
         return res.status(400).json({ error: 'Missing required fields' });
       }
 
-      // 草稿行的 scope 由**目标行**决定，不由 body 决定 —— 所以必须在几何校验之前解析。
-      // 否则两个方向都会漏：body 谎称 'region' 并带真几何，能给国家范围条目塞进几何；
-      // body 谎称 'country'，能写出一个没有几何的 region 行（explore 会把它整个丢掉）。
       var editTargetId = req.body.edit_target_id || null;
       var editTargetScope = null;
       if (editTargetId) {
@@ -217,18 +210,13 @@ module.exports = async function handler(req, res) {
         }
         editTargetScope = (targetData.rows[0][1] && targetData.rows[0][1].value) || 'region';
       }
-      // 这一行该按哪个 scope 校验与落库：草稿继承目标行，全新提交才听 body 的。
       var rowScope = editTargetId ? editTargetScope : scope;
 
-      // 只有 region 范围才要求 geojson 存在。原来这里是 `!geojson`；空数组在 JS 里是
-      // truthy，所以本来就漏得过去 —— 显式分开是为了让意图可读，不是依赖那个巧合。
       if (rowScope === 'region' && !geojson) {
         return res.status(400).json({ error: 'Missing required fields' });
       }
 
       if (rowScope === 'country') {
-        // 规范空几何用 '[]'（几何**数组**的规范形态）：读侧的 array/single 两个分支
-        // 都能吃，且与 normalizeGeometries 对普通行的产出同形。别存 '{}' 或 NULL。
         geojson = [];
       } else {
         // Validate and normalize GeoJSON geometry (accepts single or array, 1-10 max + 3000 point budget)
@@ -303,15 +291,10 @@ module.exports = async function handler(req, res) {
         }
       }
 
-      // edit_target_id 的所有权校验与 scope 继承**已提前到几何校验之前**（见上面
-      // rowScope 那一段）—— 顺序是承重的，别把它挪回来。
-
       console.log('submit POST: role=' + (user.role || 'user') + ' country=' + (country_id || 'south-africa') + ' isTrusted=' + isTrusted);
 
       // Trusted users with edit_target_id: auto-merge into original (skip draft flow)
       if (isTrusted && editTargetId) {
-        // 这是 resubmit 路径之一：原行多半已经通过过，COALESCE 保证首次通过时间不被顶掉。
-        // 这里**故意不写 scope** —— 它创建后不可变，省略即保留存储值。别来"补齐"它。
         await tursoFetch(
           "UPDATE submissions SET name = ?, description = ?, detailed_description = ?, tags = ?, geojson = ?, streetview = ?, link = ?, country_id = ?, source_type = ?, source_url = ?, status = 'approved', reviewed_at = ?, is_hidden = 0, first_approved_at = COALESCE(first_approved_at, ?) WHERE id = ?",
           [name, description, detailDesc, expandedTags, geojson, JSON.stringify(resolvedStreetviews), JSON.stringify(linkArr), country_id || 'south-africa', srcPair.source_type, srcPair.source_url, now, now, editTargetId]
@@ -323,7 +306,6 @@ module.exports = async function handler(req, res) {
       }
 
       if (isTrusted) {
-        // 信任用户的新提交：出生即 approved，首次通过时间就是现在。
         await tursoFetch(
           `INSERT INTO submissions (id, name, description, detailed_description, tags, geojson, streetview, link, country_id, user_id, status, created_at, edit_target_id, reviewed_at, source_type, source_url, first_approved_at, scope)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'approved', ?, ?, ?, ?, ?, ?, ?)`,
@@ -421,8 +403,6 @@ module.exports = async function handler(req, res) {
 
       var existingUserId = rows[0][0].value;
       var existingStatus = rows[0][1].value;
-      // scope 创建后不可变：PATCH 既不去解构 req.body.scope（传了也无效），
-      // 也不用它写库 —— 只在下面决定几何那一支怎么走。
       var existingScope = (rows[0][2] && rows[0][2].value) || 'region';
 
       if (existingUserId !== user.id) {
@@ -467,9 +447,6 @@ module.exports = async function handler(req, res) {
       }
       if (geojson !== undefined) {
         if (existingScope === 'country') {
-          // 国家范围条目永远不该带几何。**不能**走 normalizeGeometries —— 它要求
-          // 1-10 个几何，国家范围发的规范空数组 '[]' 必然被它 400 掉。这里直接钉死
-          // 成空数组，顺带挡掉"给国家范围条目补几何"的尝试。
           setClauses.push("geojson = '[]'");
         } else {
           var norm = normalizeGeometries(geojson);
@@ -504,7 +481,6 @@ module.exports = async function handler(req, res) {
         setClauses.push("status = 'approved'");
         setClauses.push('reviewed_at = ?');
         args.push(patchNow);
-        // resubmit 路径之一：自改后保持 approved。首次通过时间若已存在则不动。
         setClauses.push('first_approved_at = COALESCE(first_approved_at, ?)');
         args.push(patchNow);
         if (normalizedPatchCountry) {

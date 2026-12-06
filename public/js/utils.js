@@ -1,8 +1,3 @@
-/**
- * HTML 转义 — 通过 textContent 防 XSS
- * @param {string} str
- * @returns {string}
- */
 function escapeHtml(str) {
   if (!str) return '';
   const div = document.createElement('div');
@@ -38,7 +33,6 @@ if (typeof window !== 'undefined') {
         resolve(e.detail || window._countryMap || {});
       };
       window.addEventListener('countries-ready', onReady);
-      // 兜底超时避免网络异常时永远挂起
       setTimeout(function() {
         window.removeEventListener('countries-ready', onReady);
         resolve(window._countryMap || {});
@@ -197,18 +191,6 @@ function sortCountryIds(map) {
   });
 }
 
-/**
- * 解析 Explore 页面初始国家：
- * 1. 优先校验 requestedCountry 是否合法（存在于 countryMap 中，或在 regions 中有数据，且非禁用）。
- * 2. 若 requestedCountry 合法，直接使用；
- * 3. 若非法或未提供，动态选取有效国家中收录 META 数量最多者作为默认国家（数量并列时按 sort_order 升序，再按字母序）；
- * 4. 返回 { country: string, isFallback: boolean }。
- *
- * @param {object} countryMap — window._countryMap
- * @param {Array} regions — normalizeRecords(liveSubmissions)
- * @param {string} requestedCountry — URL searchParams 中的 country 参数
- * @returns {{ country: string, isFallback: boolean }}
- */
 function resolveDefaultCountry(countryMap, regions, requestedCountry) {
   var map = countryMap || (typeof window !== 'undefined' ? window._countryMap : null) || {};
   var counts = {};
@@ -225,7 +207,6 @@ function resolveDefaultCountry(countryMap, regions, requestedCountry) {
     return true;
   }
 
-  // 候选国家：从 countryMap 取活跃国家；若在 regions 中出现但也未显式被禁用的，补入候选集
   var candidates = Object.keys(map).filter(function(id) {
     return isCountryActive(map[id]);
   });
@@ -242,7 +223,6 @@ function resolveDefaultCountry(countryMap, regions, requestedCountry) {
     return { country: requestedCountry || '', isFallback: true };
   }
 
-  // 排序：收录数降序 -> sort_order 升序 -> 字母序
   candidates.sort(function(a, b) {
     var countA = counts[a] != null ? counts[a] : ((map[a] && map[a].region_count) || 0);
     var countB = counts[b] != null ? counts[b] : ((map[b] && map[b].region_count) || 0);
@@ -255,7 +235,6 @@ function resolveDefaultCountry(countryMap, regions, requestedCountry) {
     return a.localeCompare(b);
   });
 
-  // 校验用户请求的国家是否属于候选集合
   if (requestedCountry && candidates.indexOf(requestedCountry) !== -1) {
     return { country: requestedCountry, isFallback: false };
   }
@@ -367,45 +346,24 @@ async function resolveLinkUrl(url) {
   }
 }
 
-/**
- * 名称显示 — 下划线转空格
- * @param {string} raw
- * @returns {string}
- */
 function displayName(raw) {
   return (raw || '').replace(/_/g, ' ');
 }
 
-/**
- * 固定调色板（16 色，数组顺序即优先级）：
- *   1) 8 个高饱和、非绿主色（醒目，地图上易辨认）
- *   2) 2 个绿色（避免与植被混淆，颜色紧张时才用）
- *   3) 6 个浅色变体（对比度低，最后才用）
-/**
- * 固定调色板（16 色，分级与色族管理）：
- *   1) 8 个高饱和、非绿主色（分为 4 大互斥色族，醒目，地图上易辨认）
- *   2) 2 个绿色备选（避免与植被混淆，严重冲突时才作为保底备选）
- *   3) 6 个浅色变体（对比度低，极值兜底）
- * 相邻色相刻意冷热交替拉开，确保重叠区域视觉上清晰可辨。
- * @returns {Array<{fill: string, stroke: string, h: number, s: number, l: number, tier: number, family: string}>}
- */
 function buildPalette() {
   const colors = [
-    // 第一层：4 大主色族醒目主色（冷热交替，拉开色相角）
-    { h: 0,   s: 70, l: 50, tier: 1, family: 'red' },      // 0: 红
-    { h: 216, s: 78, l: 50, tier: 1, family: 'blue' },     // 1: 蓝
-    { h: 48,  s: 92, l: 54, tier: 1, family: 'yellow' },   // 2: 黄
-    { h: 274, s: 64, l: 56, tier: 1, family: 'purple' },   // 3: 紫
-    { h: 28,  s: 86, l: 52, tier: 1, family: 'orange' },   // 4: 橙
-    { h: 186, s: 76, l: 46, tier: 1, family: 'cyan' },     // 5: 青
-    { h: 320, s: 70, l: 54, tier: 1, family: 'magenta' },  // 6: 品红
-    { h: 344, s: 68, l: 52, tier: 1, family: 'rose' },     // 7: 玫红
+    { h: 0,   s: 70, l: 50, tier: 1, family: 'red' },
+    { h: 216, s: 78, l: 50, tier: 1, family: 'blue' },
+    { h: 48,  s: 92, l: 54, tier: 1, family: 'yellow' },
+    { h: 274, s: 64, l: 56, tier: 1, family: 'purple' },
+    { h: 28,  s: 86, l: 52, tier: 1, family: 'orange' },
+    { h: 186, s: 76, l: 46, tier: 1, family: 'cyan' },
+    { h: 320, s: 70, l: 54, tier: 1, family: 'magenta' },
+    { h: 344, s: 68, l: 52, tier: 1, family: 'rose' },
 
-    // 第二层：绿色（备选，严禁过早提拔，避免与底图植被混淆）
-    { h: 140, s: 55, l: 44, tier: 2, family: 'green' },    // 8: 绿
-    { h: 96,  s: 55, l: 46, tier: 2, family: 'olive' },    // 9: 橄榄绿
+    { h: 140, s: 55, l: 44, tier: 2, family: 'green' },
+    { h: 96,  s: 55, l: 46, tier: 2, family: 'olive' },
 
-    // 第三层：浅色变体（对比度低，极值兜底）
     { h: 0,   s: 48, l: 70, tier: 3, family: 'light_red' },     // 10
     { h: 216, s: 52, l: 70, tier: 3, family: 'light_blue' },    // 11
     { h: 48,  s: 60, l: 72, tier: 3, family: 'light_yellow' },  // 12
@@ -426,26 +384,11 @@ function buildPalette() {
   });
 }
 
-/**
- * 把经度 wrap 回 [-180, 180]。
- * 绘图工具在跨越反经线（worldCopyJump 开启时把地图拖到世界副本东侧）会产出
- * [180,360) 甚至更外的经度；Leaflet 渲染矢量时不会自动 wrap，会把线画到
- * 360° 之外的世界副本上而落在屏幕外。对已在 [-180,180] 内的值幂等（原样返回）。
- * @param {number} lng
- * @returns {number}
- */
 function wrapLng(lng) {
   if (typeof lng !== 'number' || !isFinite(lng)) return lng;
   return ((lng + 180) % 360 + 360) % 360 - 180;
 }
 
-/**
- * 就地递归把 GeoJSON coordinates 里每个坐标对的经度 wrap 回 [-180,180]。
- * 支持 Point / MultiPoint / LineString / MultiLineString / Polygon / MultiPolygon
- * 的嵌套结构。坐标对判定与 regionBBox.walkCoords 一致：数组首元素是数字即坐标对。
- * @param {Array} coords
- * @returns {Array}
- */
 function wrapGeoCoordinates(coords) {
   if (!Array.isArray(coords)) return coords;
   if (typeof coords[0] === 'number') {
@@ -456,13 +399,6 @@ function wrapGeoCoordinates(coords) {
   return coords;
 }
 
-/**
- * 计算一个 region 所有几何合并后的整体边界框（bbox）。
- * 支持单个 geometry、geometry 数组，以及 GeometryCollection。
- * GeoJSON 坐标为 [lng, lat]。
- * @param {object} geo — region.geojson
- * @returns {{minLng:number,minLat:number,maxLng:number,maxLat:number}|null}
- */
 function regionBBox(geo) {
   let geometries;
   if (Array.isArray(geo)) geometries = geo;
@@ -500,37 +436,23 @@ function regionBBox(geo) {
   return { minLng: minLng, minLat: minLat, maxLng: maxLng, maxLat: maxLat };
 }
 
-/**
- * 计算一个 region 合并后的地理外接框中心，返回 [lat, lng]。
- * 无法计算时返回 null。用于微小提交「最小圆点」的定位。
- * @param {object} region — 含 geojson 字段
- * @returns {[number, number]|null}
- */
 function regionBBoxCenter(region) {
   const bbox = regionBBox(region.geojson);
   if (!bbox) return null;
   return [(bbox.minLat + bbox.maxLat) / 2, (bbox.minLng + bbox.maxLng) / 2];
 }
 
-/**
- * 两个边界框是否相交（含边界相切）。
- * @returns {boolean}
- */
 function bboxOverlap(a, b) {
   if (!a || !b) return false;
   return a.minLng <= b.maxLng && a.maxLng >= b.minLng &&
          a.minLat <= b.maxLat && a.maxLat >= b.minLat;
 }
 
-/**
- * 环形色相距离计算（0° ~ 180°）
- */
 function hueDistance(h1, h2) {
   var diff = Math.abs(h1 - h2) % 360;
   return diff > 180 ? 360 - diff : diff;
 }
 
-// 广义色系（用于重叠冷热互斥）
 var TONE_MAP = {
   red: 'warm', orange: 'warm', yellow: 'warm', rose: 'warm',
   blue: 'cool_blue', cyan: 'cool_blue',
@@ -538,15 +460,6 @@ var TONE_MAP = {
   green: 'green', olive: 'green'
 };
 
-/**
- * 贪心为所有 region 分配颜色：
- * 1. 空间相邻/重叠（bbox 相交）的 region 保证不同色，且优先跨色系/色族分配；
- * 2. 多层重叠（3个及以上）极大化色相差，强制冷暖/大色族交替；
- * 3. 绿色严格按需压底，杜绝同色系深浅绿叠加；
- * 4. 按 id 升序（支持数字与 UUID 字符串）贪心，保证跨会话结果 100% 确定。
- * @param {Array} regions
- * @returns {object} id → { fill, stroke }
- */
 function assignRegionColors(regions) {
   const palette = buildPalette();
   const colorMap = {};
@@ -586,11 +499,9 @@ function assignRegionColors(regions) {
     let bestScore = -Infinity;
 
     for (let i = 0; i < palette.length; i++) {
-      // 相同颜色绝对禁止
       if (forbiddenIndices[i]) continue;
       const cand = palette[i];
 
-      // 计算与所有邻居的最小色相距离
       let minHueDiff = 180;
       for (let j = 0; j < neighbors.length; j++) {
         const nc = palette[neighbors[j].index];
@@ -601,7 +512,6 @@ function assignRegionColors(regions) {
       }
 
       let score = 0;
-      // 1. Tier 层级基础分：主色(Tier 1)绝对压制，绿色(Tier 2)和浅色(Tier 3)仅作保底备选
       if (cand.tier === 1) score += 50000;
       else if (cand.tier === 2) score += 5000;
       else score += 0;
@@ -609,19 +519,16 @@ function assignRegionColors(regions) {
       if (neighbors.length > 0) {
         const candTone = TONE_MAP[cand.family] || cand.family;
 
-        // 2. 冷暖/色系完全互斥奖励（确保 3+ 重叠时各层分别落在冷暖不同大类）
         if (!neighborTones[candTone]) {
           score += 20000;
         } else if (!neighborFamilies[cand.family]) {
           score += 8000;
         }
 
-        // 3. 绿色重叠绝对压制（杜绝深绿叠浅绿/黄绿）
         if (cand.tier === 2 && hasGreenNeighbor) {
           score -= 50000;
         }
 
-        // 4. 色相角差惩罚与极大化奖励
         if (minHueDiff < 60) {
           score -= (60 - minHueDiff) * 500;
         } else {
@@ -629,7 +536,6 @@ function assignRegionColors(regions) {
         }
       }
 
-      // 5. 微观全局频次平衡（仅在同等级候选色间作为 tie-breaker）
       score -= usage[i] * 5;
 
       if (score > bestScore) {
@@ -638,7 +544,7 @@ function assignRegionColors(regions) {
       }
     }
 
-    if (bestIndex === -1) bestIndex = 0; // 极值保底
+    if (bestIndex === -1) bestIndex = 0;
     colorMap[region.id] = palette[bestIndex];
     usage[bestIndex]++;
     colored.push({ bbox: bbox, index: bestIndex, color: palette[bestIndex] });
@@ -666,26 +572,11 @@ function computeLineWeight(map) {
   return Math.max(2, Math.min(10, Math.round(500 / metersPerPixel(map))));
 }
 
-/**
- * 站内共享的图标字形。**只有这一份** —— 同一个图标出现在两个页面时不要再抄一遍
- * path，抄了就会有第三个同步点（本仓库已有 SOURCE_RULES 两份、OSM 瓦片 URL
- * 两个前车之鉴）。`public/my-submissions.html` 的卡片动作行与
- * `public/js/modal.js` 的弹窗 Edit 按钮都读这里，两处必须是**同一支笔**。
- *
- * 造型刻意避开素材站的通用形：笔尖（没有橡皮限位线）、闭合的眼睑（不是
- * 「眼睛 + 斜杠」）、无棱的桶（不是三条竖线）。站内原有的 2px 圆头线稿正是
- * 最典型的「看上去很 AI」的一类，2026-10-01 用户明确要求换掉。
- *
- * 笔法：viewBox 24、无填充、描边走 currentColor、1.8px、圆头圆角。
- * 尺寸由调用方的 CSS 定（卡片动作行 18px）。
- */
 var GEOGUIDE_ICONS = {
   view:     '<path d="M3 12c2.6-4.2 5.6-6.2 9-6.2s6.4 2 9 6.2c-2.6 4.2-5.6 6.2-9 6.2S5.6 16.2 3 12z"/><circle cx="12" cy="12" r="2.5"/>',
   edit:     '<path d="M4.5 19.5l.9-3.6L16.2 5.1a2.1 2.1 0 0 1 3 3L8.4 18.9l-3.9.6z"/><path d="M14.6 6.7l3 3"/>',
   hide:     '<path d="M3 11c2.6 4.2 5.6 6.2 9 6.2s6.4-2 9-6.2"/><path d="M12 17.2V20M5.6 15.4l-1.4 2.3M18.4 15.4l1.4 2.3"/>',
   unhide:   '<path d="M3 12c2.6-4.2 5.6-6.2 9-6.2s6.4 2 9 6.2c-2.6 4.2-5.6 6.2-9 6.2S5.6 16.2 3 12z"/><circle cx="12" cy="12" r="2.5"/>',
-  // Delete 与 Delete Forever 共用同一个桶字形，是有意的：两者**永远不会同屏**
-  //（前者只在 active/hidden，后者只在 trash），所以不存在混淆。
   delete:   '<path d="M5 7h14M10 7V4.8h4V7M6.6 7l1 12.4a1.6 1.6 0 0 0 1.6 1.4h5.6a1.6 1.6 0 0 0 1.6-1.4L17.4 7"/>',
   restore:  '<path d="M5.6 8.4A8 8 0 1 1 4 13.6"/><path d="M4.8 3.6v5.2h5.2"/>',
   download: '<path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19.2h14"/>',
@@ -694,15 +585,6 @@ var GEOGUIDE_ICONS = {
   close:    '<path d="M18 6L6 18M6 6l12 12"/>'
 };
 
-/**
- * 把一个字形包成完整的 `<svg>` 字符串。
- *
- * `kindOrPaths` 传 `GEOGUIDE_ICONS` 的键；也可以直接传一段 path 标记 ——
- * 页面自己独有的字形（如 my-submissions 那个折角纸页）走这条路，
- * 不必为了共用笔法把它塞进共享表。
- *
- * `aria-hidden="true"`：图标一律是装饰，名字由**外层按钮**的 aria-label 承担。
- */
 function geoguideIconSvg(kindOrPaths) {
   var paths = GEOGUIDE_ICONS[kindOrPaths] || kindOrPaths || '';
   return '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none"'
@@ -710,10 +592,6 @@ function geoguideIconSvg(kindOrPaths) {
     + paths + '</svg>';
 }
 
-/**
- * 统一的图标按钮工厂函数。
- * 供 Profile 收藏/笔记、Review 后台、Explore 弹窗等共用，避免各处重复拼接 DOM 与无障碍属性。
- */
 function createIconButton(options) {
   var opts = options || {};
   var el = document.createElement(opts.href ? 'a' : 'button');
@@ -735,23 +613,7 @@ function createIconButton(options) {
   return el;
 }
 
-/**
- * 六项 reaction 的**唯一真源**。探索弹窗（js/modal.js 的 _renderReactionRow）、
- * 审核页的 flagged 徽章（review.html）、投稿人卡片的计数（my-submissions.html /
- * profile.html）、首页轮播的 👍（index.html）全部从这里取。
- *
- * 顺序 = 界面上的显示顺序。图标是自托管 Twemoji SVG（public/images/twemoji/）——
- * 不用系统 emoji 字体，理由同首页那个 👍（index.html）：各平台画法差别很大。
- *
- * `file` 存的是 codepoint（资产的事实），路径是渲染的决定 —— 两者分开，
- * 于是 `?v=` 缓存版本号只在 reactionIconSrc 一处出现。**不要在各页面自己拼路径。**
- *
- * SERVER TWIN：`api/reactions.js` 的 type 白名单是**另一份硬编码**（服务端是不同
- * 语言，模块无法共享）。加/改类型必须两边同时改，否则请求会被 400 拒绝。
- */
 var GEOGUIDE_REACTIONS = [
-  // goat 的悬浮提示就是字面的 "GOAT"，不再是那句 "A standout meta — the greatest
-  // of all time"：用户明确要的就是 goat = GOAT，多出来的解释反而让这个梗变形。
   { key: 'goat',    file: '1f410', label: 'GOAT',       tooltip: 'GOAT' },
   { key: 'heart',   file: '2764',  label: 'Thanks',     tooltip: 'Thank the contributor for sharing this meta' },
   { key: 'useful',  file: '1f44d', label: 'Useful',     tooltip: 'Accurate and helpful' },
@@ -760,11 +622,6 @@ var GEOGUIDE_REACTIONS = [
   { key: 'error',   file: '1f6a7', label: 'Error',      tooltip: 'Technical issue: broken link, wrong location, etc.' }
 ];
 
-/**
- * reaction 图标的**唯一出口**。不要在各页面自己拼 'images/twemoji/' + file ——
- * 那样搬目录或换缓存版本号时又会各改各的（本仓库在 SOURCE_RULES、OSM 瓦片 URL、
- * GEOGUIDE_ICONS 上已因复制栽过三次）。未知 key 返回空串，调用方自行兜底。
- */
 function reactionIconSrc(key) {
   for (var i = 0; i < GEOGUIDE_REACTIONS.length; i++) {
     if (GEOGUIDE_REACTIONS[i].key === key) {
@@ -774,17 +631,6 @@ function reactionIconSrc(key) {
   return '';
 }
 
-/**
- * 把一条带 `<key>_count` 字段的对象（提交行 / 收藏行）渲染成「图标 + 计数」徽章行。
- * **只渲染非零项**；六项全零返回 null，调用方据此整块不渲染（沿用 buildMetaLine
- * 「两端都空则不占高度」的约定）。
- *
- * 两个消费者共用这一份：my-submissions.html 卡片第四行右端、profile.html 的收藏卡。
- * **不要再各写一份** —— 图标路径（reactionIconSrc）与「只显非零」的规则都只在这里。
- *
- * 每格 role="img" + aria-label：图标本身是装饰（alt=""），读屏器要念出「12 Useful」
- * 才有意义。空 span 上挂 aria-label 是无效标注（见 my-submissions-cards spec §3.2）。
- */
 function buildReactionCounts(obj) {
   var shown = GEOGUIDE_REACTIONS.filter(function(r) {
     return (Number(obj && obj[r.key + '_count']) || 0) > 0;
@@ -907,24 +753,12 @@ function buildSourceBadge(sourceType, sourceUrl) {
   return a;
 }
 
-/**
- * 构造提交（Meta）在 Explore 页面上的直达分享链接。
- * @param {object} item — 包含 id 与 country_id（或 region）的对象
- * @returns {string} 绝对 URL
- */
 function buildExploreShareUrl(item) {
   if (!item || !item.id) return '';
   var cid = item.country_id || item.region || 'south-africa';
   return window.location.origin + '/explore?country=' + encodeURIComponent(cid) + '&region=' + encodeURIComponent(item.id);
 }
 
-/**
- * 将指定文本复制到系统剪贴板。
- * 优先使用 navigator.clipboard，并在不支持或权限受阻时 fallback 到隐藏 textarea + execCommand。
- * @param {string} text
- * @param {function} [onSuccess]
- * @param {function} [onError]
- */
 function copyToClipboard(text, onSuccess, onError) {
   if (!text) {
     if (onError) onError(new Error('Empty text'));
@@ -963,10 +797,6 @@ function copyToClipboard(text, onSuccess, onError) {
   }
 }
 
-/**
- * 复制文本并在触发按钮上展示 1 秒的绿色 ✓ 微反馈。
- * 统一 Explore 详情弹窗与 Profile 收藏卡片的分享复制交互。
- */
 function copyWithFeedback(btn, text, defaultTitle) {
   if (!btn) return;
   var title = defaultTitle || btn.title || 'Copy link';
@@ -989,11 +819,6 @@ function copyWithFeedback(btn, text, defaultTitle) {
   });
 }
 
-/**
- * 解析标签字符串，支持 "Category:Tag" 与纯 "Tag" 格式。
- * @param {string} t
- * @returns {{ category: string|null, name: string }}
- */
 function parseTag(t) {
   if (!t || typeof t !== 'string') return { category: null, name: '' };
   var idx = t.indexOf(':');
@@ -1001,29 +826,15 @@ function parseTag(t) {
   return { category: t.slice(0, idx).trim(), name: t.slice(idx + 1).trim() };
 }
 
-/**
- * 获取用于 UI 显示的纯净标签名（去除分类前缀）。
- * @param {string} t
- * @returns {string}
- */
 function formatTagName(t) {
   return parseTag(t).name;
 }
 
-/**
- * 获取包含分类的完整标签文本（用于 title/tooltip 等辅助展示）。
- * @param {string} t
- * @returns {string}
- */
 function formatTagFull(t) {
   var p = parseTag(t);
   return p.category ? (p.category + ': ' + p.name) : p.name;
 }
 
-/**
- * 统一原生 <dialog> 弹窗体系（Window.GeoUI）。
- * 基于浏览器原生 Top Layer、Esc 关闭、焦点锁定与归还，零外部依赖。
- */
 var GeoUI = (function() {
   var _uid = 0;
 

@@ -36,15 +36,12 @@ TERRITORIES = [
     ("710000", "tw", "Taiwan"),
 ]
 
-
 def fetch(url):
     with urllib.request.urlopen(url, timeout=30) as r:
         return json.load(r)
 
-
 def proj(lon, lat):
     return (S * lon * DEG + X0, Y0 - S * math.atanh(math.sin(lat * DEG)))
-
 
 def douglas_peucker(pts, tol):
     if len(pts) < 3:
@@ -73,7 +70,6 @@ def douglas_peucker(pts, tol):
         return douglas_peucker(pts[:idx + 1], tol)[:-1] + douglas_peucker(pts[idx:], tol)
     return [pts[0], pts[-1]]
 
-
 def rings_of(geom):
     out = []
 
@@ -99,7 +95,6 @@ def rings_of(geom):
             out += rings_of(g)
     return out
 
-
 def ring_area(ring):
     a = 0.0
     for i in range(len(ring) - 1):
@@ -108,14 +103,12 @@ def ring_area(ring):
         a += x1 * y2 - x2 * y1
     return abs(a) / 2
 
-
 def ring_to_d(pr):
     parts = [f"M{pr[0][0]:.{DECIMALS}f},{pr[0][1]:.{DECIMALS}f}"]
     for x, y in pr[1:]:
         parts.append(f"L{x:.{DECIMALS}f},{y:.{DECIMALS}f}")
     parts.append("Z")
     return " ".join(parts)
-
 
 def build_path_element(code, pid, label):
     g = fetch(f"https://geo.datav.aliyun.com/areas_v3/bound/{code}.json")
@@ -143,7 +136,6 @@ def build_path_element(code, pid, label):
         f'\t/>'
     )
 
-
 def main():
     path = "public/images/world.svg"
     svg = open(path, encoding="utf-8").read()
@@ -155,17 +147,14 @@ def main():
         blocks.append(el)
         print(f"{pid}: path points ~{npts}")
 
-    # 插入到 cn path 之后(在 cn 之上渲染)
     cnm = re.search(r'<path\b(?:(?!<path).)*?\bid="cn"[^>]*>', svg, re.S)
     if not cnm:
         sys.exit("cn path not found")
-    # 每块自带前导 \t，直接以换行连接即可（避免第 2、3 块多一层缩进）
     insertion = "\n" + "\n".join(blocks) + "\n"
     svg = svg[:cnm.end()] + insertion + svg[cnm.end():]
 
     open(path, "w", encoding="utf-8").write(svg)
     print(f"world.svg updated: {len(svg)} bytes")
-
 
 if __name__ == "__main__":
     main()
