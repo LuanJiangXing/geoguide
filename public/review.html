@@ -17,14 +17,11 @@
   <link rel="dns-prefetch" href="https://flagcdn.com" />
   <script src="js/theme.js?v=3"></script>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <link rel="stylesheet" href="css/style.css?v=195" />
+  <link rel="stylesheet" href="css/style.css?v=213" />
   <style>
     .review-item__edit-form { margin-top: 8px; }
     .review-item__edit-form input, .review-item__edit-form textarea { width: 100%; padding: 6px 8px; border: 1px solid var(--border-warm,#e0d8cc); border-radius: 4px; font-size: 13px; font-family: var(--font-body); margin-bottom: 6px; box-sizing: border-box; }
     .review-item__edit-form textarea { resize: vertical; min-height: 60px; }
-    .country-drag-handle { user-select: none; }
-    .country-row--ghost { opacity: 0.4; background: rgba(var(--soil-rgb), 0.15); }
-    .country-row--dragging { opacity: 0.6; background: var(--paper-light,#faf8f5); box-shadow: 0 2px 8px rgba(0,0,0,0.15); }
     .review-item__edit-form .edit-actions { display: flex; gap: 6px; }
     .review-item__edit-form .edit-actions button { padding: 4px 12px; border-radius: 4px; font-size: 13px; cursor: pointer; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
     .edit-btn--save { background: var(--soil-dark,#4a7c59); color: #fff; border: none; }
@@ -100,11 +97,22 @@
       <button class="review-btn--undo" id="batch-clear-btn">Clear</button>
     </div>
     <div id="user-list" hidden>
-      <div class="review-layout__inner" style="max-width:700px;margin:0 auto;">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:16px;">
+      <div class="review-layout__inner" style="max-width:760px;margin:0 auto;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px;">
           <h2 id="user-count" style="margin:0;"></h2>
           <button type="button" id="users-reload-btn" class="review-reload-btn"
                   title="Reload users" aria-label="Reload users">↻</button>
+        </div>
+        <div class="users-toolbar">
+          <input type="search" id="user-search" class="users-search-input"
+                 placeholder="Search name or role…" aria-label="Search users by name or role" />
+          <div class="users-role-tabs" id="user-role-tabs" role="group" aria-label="Filter users by role">
+            <button type="button" class="review-tab is-active" data-user-role="all">All</button>
+            <button type="button" class="review-tab" data-user-role="admin">Admin</button>
+            <button type="button" class="review-tab" data-user-role="trusted">Trusted</button>
+            <button type="button" class="review-tab" data-user-role="user">User</button>
+            <button type="button" class="review-tab" data-user-role="banned">Banned</button>
+          </div>
         </div>
         <div id="user-grid"></div>
       </div>
@@ -121,34 +129,18 @@
     </div>
     <div id="country-manager" hidden>
       <div class="review-layout__inner" style="max-width:900px;margin:0 auto;">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;flex-wrap:wrap;gap:8px;">
           <h2 style="margin:0;">Country Management</h2>
-          <div style="display:flex;gap:8px;align-items:center;">
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
             <button type="button" id="countries-reload-btn" class="review-reload-btn"
-                  title="Reload countries and proposals" aria-label="Reload countries and proposals">↻</button>
-            <button id="add-country-btn" class="review-btn--approve">+ Add Country</button>
-          </div>
-        </div>
-        <div id="country-form-row" style="display:none;margin-bottom:16px;padding:12px;background:var(--paper-light);border:1px solid var(--border-warm);border-radius:8px;">
-          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;">
-            <div><label style="display:block;font-size:12px;margin-bottom:2px;">ID (slug)</label><input id="cf-id" type="text" placeholder="japan" style="width:120px;" /></div>
-            <div><label style="display:block;font-size:12px;margin-bottom:2px;">Name</label><input id="cf-name" type="text" placeholder="Japan" style="width:140px;" /></div>
-            <div><label style="display:block;font-size:12px;margin-bottom:2px;">Flag (ISO)</label><input id="cf-flag" type="text" placeholder="jp" style="width:80px;" /></div>
-            <div><label style="display:block;font-size:12px;margin-bottom:2px;">S (South)</label><input id="cf-sw-lat" type="number" step="0.1" style="width:80px;" /></div>
-            <div><label style="display:block;font-size:12px;margin-bottom:2px;">W (West)</label><input id="cf-sw-lng" type="number" step="0.1" style="width:80px;" /></div>
-            <div><label style="display:block;font-size:12px;margin-bottom:2px;">N (North)</label><input id="cf-ne-lat" type="number" step="0.1" style="width:80px;" /></div>
-            <div><label style="display:block;font-size:12px;margin-bottom:2px;">E (East)</label><input id="cf-ne-lng" type="number" step="0.1" style="width:80px;" /></div>
-            <div><label style="display:block;font-size:12px;margin-bottom:2px;">Active</label><input id="cf-active" type="checkbox" checked style="width:20px;height:20px;" /></div>
-            <button id="cf-save-btn" class="review-btn--approve">Save</button>
-            <button id="cf-cancel-btn" class="review-btn--undo">Cancel</button>
-            <div id="cf-prefill-hint" style="flex-basis:100%;font-size:12px;color:var(--ink-faded);min-height:15px;"></div>
+                  title="Reload countries" aria-label="Reload countries">↻</button>
+            <button type="button" id="add-country-btn" class="review-btn--approve">+ Add Custom Region</button>
           </div>
         </div>
         <div id="country-table-wrapper" style="overflow-x:auto;">
           <table id="country-table" style="width:100%;border-collapse:collapse;">
             <thead>
               <tr style="border-bottom:2px solid var(--border-warm);">
-                <th style="padding:8px;text-align:left;width:36px;"></th>
                 <th style="padding:8px;text-align:left;">Flag</th>
                 <th style="padding:8px;text-align:left;">Name</th>
                 <th style="padding:8px;text-align:left;">Regions</th>
@@ -159,31 +151,10 @@
             <tbody id="country-table-body"></tbody>
           </table>
         </div>
-        <div id="country-proposals-wrapper" style="margin-top:40px;overflow-x:auto;" hidden>
-          <h2 style="margin:0 0 16px 0;">User Proposals</h2>
-          <div style="display:flex;gap:8px;margin-bottom:12px;">
-            <button type="button" class="review-tab is-active" id="proposal-filter-pending">Pending</button>
-            <button type="button" class="review-tab" id="proposal-filter-exists">Already exists</button>
-          </div>
-          <table id="country-proposals-table" style="width:100%;border-collapse:collapse;">
-            <thead>
-              <tr style="border-bottom:2px solid var(--border-warm);">
-                <th style="padding:8px;text-align:left;">Name</th>
-                <th style="padding:8px;text-align:left;">Type</th>
-                <th style="padding:8px;text-align:left;">Votes</th>
-                <th style="padding:8px;text-align:left;">Proposers</th>
-                <th style="padding:8px;text-align:left;">Meta</th>
-                <th style="padding:8px;text-align:left;">Latest</th>
-                <th style="padding:8px;text-align:left;">Actions</th>
-              </tr>
-            </thead>
-            <tbody id="country-proposals-body"></tbody>
-          </table>
-        </div>
       </div>
     </div>
     <div id="notes-panel" hidden>
-      <div class="review-layout__inner" style="max-width:700px;margin:0 auto;">
+      <div class="review-layout__inner" style="max-width:900px;margin:0 auto;">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:16px;">
           <h2 style="margin:0;">Country Notes</h2>
           <button type="button" id="notes-reload-btn" class="review-reload-btn"
@@ -204,7 +175,7 @@
           </div>
           <div class="tag-manager__row">
             <input type="text" id="new-category-name" placeholder="Category name" />
-            <button id="create-category-btn">Create</button>
+            <button type="button" id="create-category-btn" class="modal-btn modal-btn--primary">Create</button>
           </div>
         </section>
 
@@ -216,7 +187,7 @@
             </select>
           </div>
           <textarea id="batch-tag-names" placeholder="Paste tag names, one per line" rows="5"></textarea>
-          <button id="add-tags-btn">Add Tags</button>
+          <button type="button" id="add-tags-btn" class="modal-btn modal-btn--primary">Add Tags</button>
         </section>
 
         <section class="tag-manager__section">
@@ -328,9 +299,9 @@
   </div>
 
   <script src="js/decorations.js?v=2"></script>
-  <script src="js/auth.js?v=13"></script>
+  <script src="js/auth.js?v=17"></script>
   <script src="js/config.js?v=8"></script>
-  <script src="js/utils.js?v=31"></script>
+  <script src="js/utils.js?v=41"></script>
   <script>
     // Lazy-load a script on demand — avoids blocking page load with libraries
     // the user may never need (e.g. Chart.js only on the Analytics tab).
@@ -370,7 +341,7 @@
     // submissions 的六个筛选组合（pending|all、approved|all、pending|japan……）共用同一个
     // #review-list。若按「渲染过」记，切到 Approved 再切回 Pending 时，守卫会以为 pending
     // 已经渲染过而整个跳过 —— 容器里装的却还是 Approved 的内容，用户看到的是错的列表。
-    // 同理：proposals 的 pending/exists 共用一个 tbody，analytics 的各 range 共用一个面板。
+    // 同理：analytics 的各 range 共用一个面板。
 
     // flagged 徽章的一格（图标 + 计数）。图标从 utils.js 的 GEOGUIDE_REACTIONS 取
     // （reactionIconSrc 是唯一出口）—— **不要在这里硬编码 emoji**：本次把系统 emoji
@@ -397,7 +368,13 @@
     // cache 与 _shown 必须同生共死：只清 cache 不清 _shown，下次点进去会既不请求也不渲染。
     function invalidate(key) {
       delete _cache[key];
-      Object.keys(_shown).forEach(function(v) { if (_shown[v] === key) delete _shown[v]; });
+      Object.keys(_shown).forEach(function(v) {
+        if (_shown[v] === key) {
+          delete _shown[v];
+        } else if (v === 'submissions' && key.indexOf('submissions|') === 0 && _shown[v] && _shown[v].indexOf('submissions|' + key.split('|')[1] + '|') === 0) {
+          delete _shown[v];
+        }
+      });
     }
 
     // 401 的处置权在各 loader 手里（submissions 整页刷新、users/audit 就地显示 Access denied），
@@ -470,20 +447,20 @@
     // countries）不会被审批影响，继续吃缓存。tags 也**不**作废：通过标签提案理论上会让它
     // 多出几条 tag，用户明确表示不管，需要时自己点 Reload。
     function dropFromSubmissionsCache(ids) {
-      var key = submissionsKey(currentStatus, currentCountry);
+      var dataKey = submissionsDataKey(currentStatus);
       // 一律按字符串比。批量路径的 id 来自 Object.keys(batchSelected) —— 对象键永远是字符串
       // （"1"），而 API 回来的 s.id 是数字（1）。直接 indexOf 比会**一条都匹配不上**，
       // 摘除静默失效：批量通过后列表原样不动，看起来像按钮坏了。
       var drop = {};
       ids.forEach(function(id) { drop[String(id)] = true; });
-      var entry = _cache[key];
+      var entry = _cache[dataKey];
       if (entry && entry.data && entry.data.submissions) {
         entry.data.submissions = entry.data.submissions.filter(function(s) {
           return !drop[String(s.id)];
         });
       }
       Object.keys(_cache).forEach(function(k) {
-        if (k.indexOf('submissions|') === 0 && k !== key) invalidate(k);
+        if (k.indexOf('submissions|') === 0 && k !== dataKey) invalidate(k);
       });
       // 缓存是就地改的、不是重新取的 —— 必须把「已渲染」标记清掉放行守卫，
       // 否则 loadSubmissions 会认为没事可做，摘除的效果永远不上屏。
@@ -500,15 +477,19 @@
     // 之所以反过来，是因为「改完之后重新加载」的调用点有四十来个（建标签、改国家、调角色、
     // 删笔记……），它们全都靠重取才能看见刚改的东西。默认改成 reuse 的话，这四十处会集体
     // 静默失效——守卫让它们什么都不做，就算不守卫，fetchOnce 也只会把旧缓存端回去。
-    function skipIfCached(viewId, key, opts) {
+    function skipIfCached(viewId, key, opts, dataKey) {
       if (opts && opts.reuse) return _shown[viewId] === key;
-      invalidate(key);
+      invalidate(dataKey || key);
+      if (dataKey && _shown[viewId] === key) delete _shown[viewId];
       return false;
     }
 
-    // submissions 的 key 只在这里拼。摘除/失效若自己拼一遍，拼错了会静默落到不存在的 key 上。
+    // submissions 的视图键（status × country）与数据键（按 status 全量缓存，切换具体国家客户端即时过滤）
     function submissionsKey(status, country) {
       return 'submissions|' + status + '|' + (country || 'all');
+    }
+    function submissionsDataKey(status) {
+      return 'submissions|' + status + '|all';
     }
 
     // Leaflet 全页只加载一次，且**保留 promise**：小地图的绘制必须等它就绪，不能撞运气。
@@ -522,12 +503,11 @@
     // 旧写法这里只 .then(r => r.json())，与 loadSubmissions 的 step 错误解析本就不一致。
     // 失败的条目会被 fetchOnce 就地删掉，解锁后的第一次加载会重新请求，不需要额外的 catch。
     ensureLeaflet();
+    if (typeof window._loadCountryCatalog === 'function') window._loadCountryCatalog();
     fetchOnce('submissions|pending|all', '/api/review?status=pending', parseReviewList, { preload: true })
       .then(function() { if (_cache['submissions|pending|all'] && !_cache['notes']) _cache['notes'] = _cache['submissions|pending|all']; })
       .catch(function(){});
-    fetchOnce('countries', '/api/countries?admin=1', parseJSON, { preload: true })
-      .then(function() { if (_cache['countries'] && !_cache['countries|proposals|pending']) _cache['countries|proposals|pending'] = _cache['countries']; })
-      .catch(function(){});
+    fetchOnce('countries', '/api/countries?admin=1', parseJSON, { preload: true }).catch(function(){});
     fetchOnce('tags', '/api/tags', parseJSON, { preload: true }).catch(function(){});
     fetchOnce('users', '/api/users', parseJSON, { preload: true }).catch(function(){});
     fetchOnce('audit', '/api/users?type=audit_logs', parseJSON, { preload: true }).catch(function(){});
@@ -585,7 +565,6 @@
     var currentModule = 'submissions'; // 'submissions' | 'tags' | 'users' | 'audit' | 'countries' | 'analytics'
     var currentCountry = 'all';
     var currentStatus = 'pending';
-    var currentProposalStatus = 'pending'; // 'pending' | 'exists'
     var _searchQuery = '';
     var _searchTimer = null;
 
@@ -650,7 +629,7 @@
 
     // 模块 Reload 按钮的统一接线：先失效该模块的缓存，再按当前筛选重新加载。
     // 失效必须显式做 —— loadX() 本身已经会在默认语义下失效，但那只覆盖它自己那一个 key；
-    // countries 的 proposals 是另一个 key，analytics 的 range 也是。
+    // analytics 的各 range 是不同 key。
     //   keys   字符串，或返回字符串数组的函数（analytics 的 key 取决于当前 range）
     //   reload 实际加载函数，返回 promise 供 disableWhile 用
     function wireReload(btnId, keys, reload) {
@@ -670,14 +649,11 @@
     function currentAnalyticsKey() {
       return 'analytics|' + document.getElementById('analytics-range').value;
     }
-    function allProposalKeys() {
-      return ['countries', 'countries|proposals|pending', 'countries|proposals|exists'];
-    }
 
-    wireReload('review-reload-btn', function() { return submissionsKey(currentStatus, currentCountry); },
+    wireReload('review-reload-btn', function() { return submissionsDataKey(currentStatus); },
       function() { return loadSubmissions(currentStatus, currentCountry); });
 
-    wireReload('countries-reload-btn', allProposalKeys,
+    wireReload('countries-reload-btn', 'countries',
       function() { return loadCountryManager().then(function() { renderCountryTabs(); }); });
 
     wireReload('tags-reload-btn', 'tags', function() { return loadTagManager(); });
@@ -904,11 +880,22 @@
 
     var editingCountryId = null;
 
+    function syncCountriesLocalCache() {
+      if (!window._countryMap) return;
+      var activeMap = {};
+      Object.keys(window._countryMap).forEach(function(id) {
+        if (window._countryMap[id] && window._countryMap[id].active) {
+          activeMap[id] = window._countryMap[id];
+        }
+      });
+      if (Object.keys(activeMap).length > 0) {
+        try { localStorage.setItem('geoguide_countries_cache', JSON.stringify(activeMap)); } catch (_) {}
+      }
+    }
+
     function loadCountryManager(opts) {
       var key = 'countries';
       if (skipIfCached('countries', key, opts)) return Promise.resolve();
-      // Fire-and-forget: SortableJS loads while the API call is in-flight
-      _loadScript('https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js').catch(function(){});
 
       return fetchOnce(key, '/api/countries?admin=1', parseJSON)
         .then(function(data) {
@@ -919,14 +906,6 @@
             var tr = document.createElement('tr');
             tr.style.borderBottom = '1px solid var(--border-warm)';
             tr.setAttribute('data-country-id', c.id);
-
-            var handleTd = document.createElement('td');
-            handleTd.style.padding = '8px';
-            handleTd.style.cursor = 'grab';
-            handleTd.style.textAlign = 'center';
-            handleTd.style.color = 'var(--ink-muted)';
-            handleTd.textContent = '⋮⋮';
-            handleTd.className = 'country-drag-handle';
 
             var flagTd = document.createElement('td');
             flagTd.style.padding = '8px';
@@ -958,6 +937,7 @@
               if (window._countryMap && window._countryMap[c.id]) {
                 window._countryMap[c.id].active = newVal;
               }
+              c.active = newVal;
               fetch('/api/countries', {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json', 'x-csrf-token': window._csrfToken || '' },
@@ -966,15 +946,19 @@
                 .then(function(result) {
                   if (!result.ok) {
                     toggle.checked = !newVal;
+                    c.active = !newVal;
                     if (window._countryMap && window._countryMap[c.id]) {
                       window._countryMap[c.id].active = !newVal;
                     }
                     showReviewError('Failed: ' + (result.data.error || 'Unknown error'));
+                  } else {
+                    syncCountriesLocalCache();
                   }
                   toggle.disabled = false;
                 })
                 .catch(function(err) {
                   toggle.checked = !newVal;
+                  c.active = !newVal;
                   if (window._countryMap && window._countryMap[c.id]) {
                     window._countryMap[c.id].active = !newVal;
                   }
@@ -988,20 +972,7 @@
             actionsTd.style.padding = '8px';
 
             var editBtn = makeReviewIconBtn('edit', 'Edit country', 'review-btn--undo', function() {
-              editingCountryId = c.id;
-              cfPrefillReset();
-              cfLoadPrefill();
-              document.getElementById('cf-id').value = c.id;
-              document.getElementById('cf-id').disabled = true;
-              document.getElementById('cf-name').value = c.name;
-              document.getElementById('cf-flag').value = c.flag;
-              document.getElementById('cf-sw-lat').value = c.bounds_sw[0];
-              document.getElementById('cf-sw-lng').value = c.bounds_sw[1];
-              document.getElementById('cf-ne-lat').value = c.bounds_ne[0];
-              document.getElementById('cf-ne-lng').value = c.bounds_ne[1];
-              document.getElementById('cf-active').checked = c.active;
-              document.getElementById('country-form-row').style.display = '';
-              document.getElementById('cf-save-btn').textContent = 'Update';
+              openCountryModal(c);
             });
             editBtn.style.marginRight = '6px';
 
@@ -1032,7 +1003,6 @@
             actionsTd.appendChild(editBtn);
             if (window._isSuperAdmin) actionsTd.appendChild(deleteBtn);
 
-            tr.appendChild(handleTd);
             tr.appendChild(flagTd);
             tr.appendChild(nameTd);
             tr.appendChild(countTd);
@@ -1053,51 +1023,8 @@
             };
           });
           window._countryMap = freshMap;
+          syncCountriesLocalCache();
 
-          // Init drag-to-reorder (Sortable loaded at top of loadCountryManager)
-          var tbodyEl = document.getElementById('country-table-body');
-          if (tbodyEl) {
-            _loadScript('https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js').then(function() {
-            window._countrySortable = new Sortable(tbodyEl, {
-              handle: '.country-drag-handle',
-              animation: 150,
-              ghostClass: 'country-row--ghost',
-              dragClass: 'country-row--dragging',
-              onEnd: function(evt) {
-                var rows = tbodyEl.querySelectorAll('tr[data-country-id]');
-                var order = [];
-                rows.forEach(function(r) { order.push(r.getAttribute('data-country-id')); });
-                fetch('/api/countries', {
-                  method: 'PATCH',
-                  headers: { 'Content-Type': 'application/json', 'x-csrf-token': window._csrfToken || '' },
-                  body: JSON.stringify({ action: 'reorder', order: order })
-                }).then(function(r) { return r.json(); })
-                  .then(function(d) {
-                    if (d.error) {
-                      console.error('reorder failed:', d.error);
-                      loadCountryManager(); // revert on failure
-                      return;
-                    }
-                    // Update _countryMap sort_order
-                    order.forEach(function(id, idx) {
-                      if (window._countryMap && window._countryMap[id]) {
-                        window._countryMap[id].sort_order = idx;
-                      }
-                    });
-                    renderCountryTabs();
-                  })
-                  .catch(function(err) {
-                    console.error('reorder network error:', err);
-                    loadCountryManager();
-                  });
-              }
-            });
-            }); // end _loadScript.then
-          }
-
-          // Render country/region proposals via the shared loader (respects the current status toggle).
-          // opts 透传下去：切标签进来时 proposals 也走「命中就跳过」。
-          loadProposals(currentProposalStatus, opts);
           markShown('countries', key);
         })
         .catch(function(e) {
@@ -1105,193 +1032,11 @@
         });
     }
 
-    function renderProposals(proposals) {
-      var wrapper = document.getElementById('country-proposals-wrapper');
-      var body = document.getElementById('country-proposals-body');
-      if (!wrapper || !body) return;
-      wrapper.hidden = false;
-      body.innerHTML = '';
-
-      if (!proposals || proposals.length === 0) {
-        var emptyTr = document.createElement('tr');
-        emptyTr.innerHTML = '<td colspan="7" style="padding:16px;text-align:center;color:var(--ink-faded);">'
-          + (currentProposalStatus === 'exists' ? 'No proposals marked as already exists' : 'No pending proposals') + '</td>';
-        body.appendChild(emptyTr);
-        return;
-      }
-
-      proposals.forEach(function(p) {
-        var tr = document.createElement('tr');
-        tr.style.borderBottom = '1px solid var(--border-warm)';
-
-        var latestDate = '';
-        if (p.latest) {
-          try {
-            latestDate = new Date(p.latest).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
-          } catch(e) { latestDate = p.latest; }
-        }
-
-        tr.innerHTML =
-          '<td style="padding:8px;">' + escapeHtml(p.proposed_name) + '</td>' +
-          '<td style="padding:8px;">' +
-            '<span style="font-size:12px;background:var(--paper-warm);padding:2px 8px;border-radius:4px;">' +
-              (p.proposal_type === 'country' ? 'Country' : 'Region') +
-            '</span>' +
-          '</td>' +
-          '<td style="padding:8px;">' +
-            '<span style="background:var(--soil-dark);color:#fff;padding:2px 8px;border-radius:10px;font-size:12px;font-weight:600;min-width:20px;display:inline-block;text-align:center;">' + p.votes + '</span>' +
-          '</td>' +
-          '<td style="padding:8px;">' + escapeHtml(p.proposers || '') + '</td>' +
-          '<td style="padding:8px;white-space:nowrap;">' +
-            (p.provide_count > 0
-              ? '<span style="font-size:11px;background:var(--soil-dark);color:#fff;padding:2px 8px;border-radius:10px;margin-right:4px;">' + p.provide_count + ' provide</span>'
-              : '') +
-            (p.learn_count > 0
-              ? '<span style="font-size:11px;background:var(--soil-mid);color:#fff;padding:2px 8px;border-radius:10px;margin-right:4px;">' + p.learn_count + ' learn</span>'
-              : '') +
-            (p.unknown_count > 0
-              ? '<span style="font-size:11px;background:#9a9384;color:#fff;padding:2px 8px;border-radius:10px;">' + p.unknown_count + ' unknown</span>'
-              : '') +
-          '</td>' +
-          '<td style="padding:8px;">' + latestDate + '</td>';
-
-        var actionsTd = document.createElement('td');
-        actionsTd.style.padding = '8px';
-        actionsTd.style.whiteSpace = 'nowrap';
-        var btn = document.createElement('button');
-        if (currentProposalStatus === 'exists') {
-          btn.className = 'review-btn--undo';
-          btn.textContent = 'Undo';
-        } else {
-          btn.className = 'review-btn--exists';
-          btn.textContent = 'Mark as exists';
-        }
-        btn.addEventListener('click', function() {
-          setProposalStatus(p.proposed_name, p.proposal_type, currentProposalStatus === 'exists' ? 'pending' : 'exists');
-        });
-        actionsTd.appendChild(btn);
-
-        tr.appendChild(actionsTd);
-        body.appendChild(tr);
-      });
-    }
-
-    var _propReqSeq = 0;
-
-    function loadProposals(status, opts) {
-      // 状态赋值在守卫**之前**：它记录的是「用户要看哪个筛选」，不是「渲染了没有」。
-      currentProposalStatus = status;
-      var key = 'countries|proposals|' + status;
-      if (skipIfCached('proposals', key, opts)) return Promise.resolve();
-      var seq = ++_propReqSeq;
-      var body = document.getElementById('country-proposals-body');
-      if (body && !_cache[key]) {
-        body.innerHTML = '<tr><td colspan="7" style="padding:16px;text-align:center;color:var(--ink-faded);">Loading…</td></tr>';
-      }
-      return fetchOnce(key, '/api/countries?admin=1&proposal_status=' + encodeURIComponent(status), parseJSON)
-        .then(function(data) {
-          if (seq !== _propReqSeq || currentProposalStatus !== status) return;
-          renderProposals(data && data.country_proposals ? data.country_proposals : []);
-          markShown('proposals', key);
-        })
-        .catch(function() {
-          if (seq !== _propReqSeq || currentProposalStatus !== status) return;
-          renderProposals([]);
-        });
-    }
-
-    function setProposalStatus(name, type, status) {
-      fetch('/api/countries', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json', 'x-csrf-token': window._csrfToken || '' },
-        body: JSON.stringify({ action: 'proposal_set_status', proposed_name: name, proposal_type: type, status: status })
-      })
-      .then(function(r) { return r.json().then(function(d) { return { ok: r.ok, data: d }; }); })
-      .then(function(result) {
-        if (!result.ok) { showReviewError('Failed: ' + (result.data && result.data.error ? result.data.error : 'Unknown error')); return; }
-        loadProposals(currentProposalStatus);
-      })
-      .catch(function(err) { showReviewError('Network error: ' + err.message); });
-    }
-
-    // Wire the proposal status toggle (runs once at script load)
-    (function() {
-      var pendingBtn = document.getElementById('proposal-filter-pending');
-      var existsBtn = document.getElementById('proposal-filter-exists');
-      if (!pendingBtn || !existsBtn) return;
-      pendingBtn.addEventListener('click', function() {
-        pendingBtn.classList.add('is-active');
-        existsBtn.classList.remove('is-active');
-        loadProposals('pending', { reuse: true });
-      });
-      existsBtn.addEventListener('click', function() {
-        existsBtn.classList.add('is-active');
-        pendingBtn.classList.remove('is-active');
-        loadProposals('exists', { reuse: true });
-      });
-    })();
-
-    document.getElementById('cf-save-btn').addEventListener('click', function() {
-      var body = {
-        id: document.getElementById('cf-id').value.trim(),
-        name: document.getElementById('cf-name').value.trim(),
-        flag: document.getElementById('cf-flag').value.trim(),
-        bounds_sw: [parseFloat(document.getElementById('cf-sw-lat').value), parseFloat(document.getElementById('cf-sw-lng').value)],
-        bounds_ne: [parseFloat(document.getElementById('cf-ne-lat').value), parseFloat(document.getElementById('cf-ne-lng').value)],
-        active: document.getElementById('cf-active').checked ? 1 : 0
-      };
-
-      var method = editingCountryId ? 'PATCH' : 'POST';
-      if (editingCountryId) body.id = editingCountryId;
-
-      fetch('/api/countries', {
-        method: method,
-        headers: { 'Content-Type': 'application/json', 'x-csrf-token': window._csrfToken || '' },
-        body: JSON.stringify(body)
-      }).then(function(r) { return r.json(); })
-        .then(function(data) {
-          if (data.error) { showReviewError(data.error); return; }
-          editingCountryId = null;
-          cfPrefillReset();
-          document.getElementById('country-form-row').style.display = 'none';
-          document.getElementById('cf-id').disabled = false;
-          document.getElementById('cf-id').value = '';
-          document.getElementById('cf-name').value = '';
-          document.getElementById('cf-flag').value = '';
-          document.getElementById('cf-sw-lat').value = '';
-          document.getElementById('cf-sw-lng').value = '';
-          document.getElementById('cf-ne-lat').value = '';
-          document.getElementById('cf-ne-lng').value = '';
-          document.getElementById('cf-active').checked = true;
-          document.getElementById('cf-save-btn').textContent = 'Save';
-          loadCountryManager();
-          renderCountryTabs();
-        });
-    });
-
-    document.getElementById('cf-cancel-btn').addEventListener('click', function() {
-      editingCountryId = null;
-      cfPrefillReset();
-      document.getElementById('country-form-row').style.display = 'none';
-      document.getElementById('cf-id').disabled = false;
-      document.getElementById('cf-id').value = '';
-      document.getElementById('cf-name').value = '';
-      document.getElementById('cf-flag').value = '';
-      document.getElementById('cf-sw-lat').value = '';
-      document.getElementById('cf-sw-lng').value = '';
-      document.getElementById('cf-ne-lat').value = '';
-      document.getElementById('cf-ne-lng').value = '';
-      document.getElementById('cf-active').checked = true;
-      document.getElementById('cf-save-btn').textContent = 'Save';
-    });
-
     // --- Country prefill: 在 ID 里输入国家名/ISO2，自动填 name / flag / sw+ne ---
     // 数据来自 data/country-prefill.json，由 scripts/build-country-prefill.js 生成。
-    // 懒加载：第一次打开表单时才拉，review.html 的首屏不受影响。
+    // 懒加载：第一次打开弹窗时才拉，review.html 的首屏不受影响。
     var CF_PREFILL_FIELDS = ['cf-name', 'cf-flag', 'cf-sw-lat', 'cf-sw-lng', 'cf-ne-lat', 'cf-ne-lng'];
     var cfPrefillLoad = null;       // 只发一次的 fetch
-    var cfPrefillTouched = {};      // 用户手改过的字段，预填不再覆盖
-    var cfPrefillTimer = null;
 
     /** 大小写、重音、空格、连字符都归一成 slug 形式，好让 "South Africa"/"south_africa" 都能命中 */
     function cfNorm(s) {
@@ -1323,69 +1068,166 @@
       return cfPrefillLoad;
     }
 
-    function cfPrefillHint(msg) {
-      document.getElementById('cf-prefill-hint').textContent = msg || '';
-    }
+    function openCountryModal(country) {
+      var isEdit = !!country;
+      editingCountryId = isEdit ? country.id : null;
+      cfLoadPrefill();
 
-    /** 重新打开表单时调用：清掉「用户改过」的记录，让预填重新可用 */
-    function cfPrefillReset() {
-      cfPrefillTouched = {};
-      cfPrefillHint('');
-    }
+      var touched = {};
+      var prefillTimer = null;
 
-    function cfApplyPrefill(entry) {
-      var filled = 0;
-      var values = [['cf-name', entry.name], ['cf-flag', entry.flag],
-        ['cf-sw-lat', entry.sw[0]], ['cf-sw-lng', entry.sw[1]],
-        ['cf-ne-lat', entry.ne[0]], ['cf-ne-lng', entry.ne[1]]];
-      values.forEach(function(pair) {
-        if (cfPrefillTouched[pair[0]]) return;   // 手动改过的不覆盖
-        document.getElementById(pair[0]).value = pair[1];
-        filled++;
+      var form = document.createElement('div');
+      form.className = 'country-modal-grid';
+      form.innerHTML =
+        '<div class="country-modal-field">' +
+          '<label for="cf-id">ID (slug)</label>' +
+          '<input id="cf-id" type="text" placeholder="hawaii" />' +
+        '</div>' +
+        '<div class="country-modal-field">' +
+          '<label for="cf-flag">Flag (ISO)</label>' +
+          '<input id="cf-flag" type="text" placeholder="us-hi" />' +
+        '</div>' +
+        '<div class="country-modal-field country-modal-field--full">' +
+          '<label for="cf-name">Name</label>' +
+          '<input id="cf-name" type="text" placeholder="Hawaii" />' +
+        '</div>' +
+        '<div class="country-modal-field country-modal-field--full">' +
+          '<label>Bounds (S / W / N / E)</label>' +
+          '<div class="country-modal-bounds">' +
+            '<input id="cf-sw-lat" type="number" step="0.1" placeholder="South lat" aria-label="South latitude" />' +
+            '<input id="cf-sw-lng" type="number" step="0.1" placeholder="West lng" aria-label="West longitude" />' +
+            '<input id="cf-ne-lat" type="number" step="0.1" placeholder="North lat" aria-label="North latitude" />' +
+            '<input id="cf-ne-lng" type="number" step="0.1" placeholder="East lng" aria-label="East longitude" />' +
+          '</div>' +
+        '</div>' +
+        '<div class="country-modal-footer-row">' +
+          '<label class="country-modal-active"><input id="cf-active" type="checkbox" checked /> Active</label>' +
+          '<span id="cf-prefill-hint" class="country-modal-hint" aria-live="polite"></span>' +
+        '</div>';
+
+      function field(id) { return form.querySelector('#' + id); }
+      function setHint(msg, isMiss) {
+        var el = field('cf-prefill-hint');
+        if (!el) return;
+        el.textContent = msg || '';
+        el.classList.toggle('is-miss', !!isMiss);
+      }
+
+      if (isEdit) {
+        field('cf-id').value = country.id || '';
+        field('cf-id').disabled = true;
+        field('cf-name').value = country.name || '';
+        field('cf-flag').value = country.flag || '';
+        field('cf-sw-lat').value = country.bounds_sw ? country.bounds_sw[0] : '';
+        field('cf-sw-lng').value = country.bounds_sw ? country.bounds_sw[1] : '';
+        field('cf-ne-lat').value = country.bounds_ne ? country.bounds_ne[0] : '';
+        field('cf-ne-lng').value = country.bounds_ne ? country.bounds_ne[1] : '';
+        field('cf-active').checked = !!country.active;
+      }
+
+      CF_PREFILL_FIELDS.forEach(function(id) {
+        var el = field(id);
+        if (el) el.addEventListener('input', function() { touched[id] = true; });
       });
-      cfPrefillHint(filled
-        ? 'Prefilled ' + filled + ' field' + (filled === 1 ? '' : 's') + ' from the country list — edit as needed.'
-        : 'Matched ' + entry.name + ', but you already filled those fields in.');
-    }
 
-    function cfLookup() {
-      var raw = document.getElementById('cf-id').value;
-      var q = cfNorm(raw);
-      if (!q) { cfPrefillHint(''); return; }
-      cfLoadPrefill().then(function(idx) {
-        var entry = idx[q];
-        if (entry) { cfApplyPrefill(entry); return; }
-        // 输入到一半（"chi"）不报未命中，免得边打字边闪红
-        cfPrefillHint(q.length >= 3 ? 'No match for "' + raw.trim() + '" — fill in manually.' : '');
+      function runLookup() {
+        if (!form.isConnected || field('cf-id').disabled) return;
+        var raw = field('cf-id').value;
+        var q = cfNorm(raw);
+        if (!q) { setHint('', false); return; }
+        cfLoadPrefill().then(function(idx) {
+          if (!form.isConnected) return;
+          var entry = idx[q];
+          if (entry) {
+            var filled = 0;
+            var values = [
+              ['cf-name', entry.name], ['cf-flag', entry.flag],
+              ['cf-sw-lat', entry.sw[0]], ['cf-sw-lng', entry.sw[1]],
+              ['cf-ne-lat', entry.ne[0]], ['cf-ne-lng', entry.ne[1]]
+            ];
+            values.forEach(function(pair) {
+              if (touched[pair[0]]) return;
+              field(pair[0]).value = pair[1];
+              filled++;
+            });
+            setHint(filled ? 'Prefilled' : 'Matched', false);
+            return;
+          }
+          setHint(q.length >= 3 ? 'No match' : '', true);
+        });
+      }
+
+      field('cf-id').addEventListener('input', function() {
+        if (this.disabled) return;
+        clearTimeout(prefillTimer);
+        prefillTimer = setTimeout(runLookup, 180);
       });
-    }
 
-    cfPrefillReset();
-    CF_PREFILL_FIELDS.forEach(function(id) {
-      var el = document.getElementById(id);
-      if (el) el.addEventListener('input', function() { cfPrefillTouched[id] = true; });
-    });
-    document.getElementById('cf-id').addEventListener('input', function() {
-      if (this.disabled) return;                   // 编辑已有国家时不预填
-      clearTimeout(cfPrefillTimer);
-      cfPrefillTimer = setTimeout(cfLookup, 180);  // 等手停下来再查，避免中间态乱填
-    });
+      function submitForm(ctx, ev) {
+        var btn = ev && ev.currentTarget;
+        var body = {
+          id: isEdit ? editingCountryId : field('cf-id').value.trim(),
+          name: field('cf-name').value.trim(),
+          flag: field('cf-flag').value.trim(),
+          bounds_sw: [parseFloat(field('cf-sw-lat').value), parseFloat(field('cf-sw-lng').value)],
+          bounds_ne: [parseFloat(field('cf-ne-lat').value), parseFloat(field('cf-ne-lng').value)],
+          active: field('cf-active').checked ? 1 : 0
+        };
+        var req = fetch('/api/countries', {
+          method: isEdit ? 'PATCH' : 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-csrf-token': window._csrfToken || '' },
+          body: JSON.stringify(body)
+        }).then(function(r) {
+          return r.json().catch(function() { return {}; }).then(function(d) {
+            return { ok: r.ok, data: d };
+          });
+        }).then(function(res) {
+          if (!res.ok || (res.data && res.data.error)) {
+            showReviewError((res.data && res.data.error) || 'Failed to save region');
+            return;
+          }
+          editingCountryId = null;
+          ctx.close('saved');
+          loadCountryManager();
+          renderCountryTabs();
+        }).catch(function(err) {
+          showReviewError('Network error: ' + err.message);
+        });
+        if (btn) disableWhile(btn, isEdit ? 'Updating…' : 'Saving…', req);
+      }
+
+      var modalCtx = null;
+      form.addEventListener('keydown', function(e) {
+        if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229 && modalCtx) {
+          e.preventDefault();
+          var saveBtn = modalCtx.dialog && modalCtx.dialog.querySelector('[data-dialog-action="save"]');
+          if (saveBtn && !saveBtn.disabled) saveBtn.click();
+        }
+      });
+
+      window.GeoUI.modal({
+        title: isEdit ? 'Edit Region' : 'Add Custom Region',
+        bodyContent: function(ctx) {
+          modalCtx = ctx;
+          return form;
+        },
+        actions: [
+          { id: 'cancel', label: 'Cancel', variant: 'ghost' },
+          { id: 'save', label: isEdit ? 'Update' : 'Save', variant: 'primary', onClick: submitForm }
+        ]
+      }).then(function() {
+        clearTimeout(prefillTimer);
+        editingCountryId = null;
+      });
+
+      setTimeout(function() {
+        var focusEl = isEdit ? field('cf-name') : field('cf-id');
+        if (focusEl && focusEl.isConnected) focusEl.focus();
+      }, 0);
+    }
 
     document.getElementById('add-country-btn').addEventListener('click', function() {
-      editingCountryId = null;
-      cfPrefillReset();
-      cfLoadPrefill();                             // 提前预热，别等用户打完字才发请求
-      document.getElementById('cf-id').disabled = false;
-      document.getElementById('cf-id').value = '';
-      document.getElementById('cf-name').value = '';
-      document.getElementById('cf-flag').value = '';
-      document.getElementById('cf-sw-lat').value = '';
-      document.getElementById('cf-sw-lng').value = '';
-      document.getElementById('cf-ne-lat').value = '';
-      document.getElementById('cf-ne-lng').value = '';
-      document.getElementById('cf-active').checked = true;
-      document.getElementById('cf-save-btn').textContent = 'Save';
-      document.getElementById('country-form-row').style.display = '';
+      openCountryModal(null);
     });
 
     // Primary tab clicks
@@ -1510,7 +1352,7 @@
         .then(function(result) {
           if (!result.ok) { showReviewError('Batch reject failed: ' + (result.data.error || 'Unknown error')); return; }
           clearBatchSelection();
-          invalidate('submissions|rejected');
+          invalidate(submissionsDataKey('rejected'));
           dropFromSubmissionsCache(ids);
         })
         .catch(function(err) { showReviewError('Network error: ' + err.message); }));
@@ -1542,20 +1384,20 @@
     var _subReqSeq = 0;
 
     function loadSubmissions(status, country, opts) {
-      var key = submissionsKey(status, country);
-      if (skipIfCached('submissions', key, opts)) return Promise.resolve();
+      var viewKey = submissionsKey(status, country);
+      var dataKey = submissionsDataKey(status);
+      if (skipIfCached('submissions', viewKey, opts, dataKey)) return Promise.resolve();
       var seq = ++_subReqSeq;
       var list = document.getElementById('review-list');
-      if (!_cache[key]) list.innerHTML = '<p>Loading...</p>';
+      if (!_cache[dataKey]) list.innerHTML = '<p>Loading...</p>';
       // Fire-and-forget: Leaflet loads while the API call is in-flight. 小地图那边会等这个
       // promise，所以「趁 API 在飞」只是加速，不再是正确性的前提。
       ensureLeaflet();
+      if (typeof window._loadCountryCatalog === 'function') window._loadCountryCatalog();
 
-      // URL 只在这里拼一次；401 与 step 错误的解析搬进了 parseReviewList。
-      // 原来的 `&_=` + Date.now() 由 cache:'no-store' 覆盖。
+      // 按 status 拉取全量并缓存；切换具体国家时直接客户端按 country_id 过滤，零请求零 loading 闪烁。
       var url = '/api/review?status=' + status;
-      if (country && country !== 'all') { url += '&country=' + country; }
-      return fetchOnce(key, url, parseReviewList, { noStore: true }).then(function(data) {
+      return fetchOnce(dataKey, url, parseReviewList, { noStore: true }).then(function(data) {
         if (seq !== _subReqSeq || status !== currentStatus || country !== currentCountry) return;
         // Show/hide batch UI based on status tab (before early return, so
         // "Select All" is visible even when the pending list is empty)
@@ -1575,21 +1417,24 @@
           list.innerHTML = '<p>No submissions yet.</p>';
           reconcileBatchSelection();   // 列表空了 → 选中项全部被裁掉
           applySearchFilter();
-          markShown('submissions', key);
+          markShown('submissions', viewKey);
           return;
         }
+        var filteredSubmissions = (country && country !== 'all')
+          ? data.submissions.filter(function(s) { return s.country_id === country; })
+          : data.submissions;
         list.innerHTML = '';
-        var hasSubmissions = data.submissions.length > 0;
+        var hasSubmissions = filteredSubmissions.length > 0;
         var hasPendingTags = status === 'pending' && data.pending_tags && data.pending_tags.length > 0;
         if (!hasSubmissions && !hasPendingTags) {
           list.innerHTML = '<p>No submissions yet.</p>';
           reconcileBatchSelection();   // 列表空了 → 把选中项和条子一起收掉
           applySearchFilter();
-          markShown('submissions', key);
+          markShown('submissions', viewKey);
           return;
         }
 
-        data.submissions.forEach(function(s) {
+        filteredSubmissions.forEach(function(s) {
           var item = document.createElement('div');
           item.className = 'review-item';
           item.dataset.searchText = (s.name || '') + ' ' + (s.submitted_by || '');
@@ -1706,6 +1551,12 @@
             ? ' <span class="review-item__scope-badge">Country-wide</span>'
             : '';
 
+          var isNewCountry = !!(s.country_id && window._countryMap && Object.keys(window._countryMap).length > 0
+            && (!window._countryMap[s.country_id] || !window._countryMap[s.country_id].active));
+          var newCountryBadgeHtml = (status === 'pending' && isNewCountry)
+            ? ' <span class="review-item__new-country-badge" title="Approving will automatically activate this entry on GeoGuide">New Entry</span>'
+            : '';
+
           var flaggedParts = [];
           if (s.useless_count >= 5) flaggedParts.push(flaggedBadgePart('useless', s.useless_count));
           if (s.wrong_count >= 5) flaggedParts.push(flaggedBadgePart('wrong', s.wrong_count));
@@ -1714,15 +1565,21 @@
             ? ' <span class="review-item__flagged-badge">' + flaggedParts.join(' ') + '</span>'
             : '';
 
+          var reviewCatHit = (!countryNames[s.country_id] && typeof window._lookupCountryCatalog === 'function')
+            ? window._lookupCountryCatalog(s.country_id)
+            : null;
+          var reviewCountryLabel = countryNames[s.country_id] || (reviewCatHit && reviewCatHit.name) || s.country_id || 'South Africa';
+
           info.innerHTML = '<div class="review-item__name">'
             + escapeHtml(s.name)
             + (s.submitted_by ? ' <span class="review-item__submitter">by ' + escapeHtml(s.submitted_by) + '</span>' : '')
             + draftBadgeHtml
             + scopeBadgeHtml
+            + newCountryBadgeHtml
             + flaggedBadgeHtml
             + '</div>'
             + '<div class="review-item__meta">'
-            + escapeHtml(countryNames[s.country_id] || s.country_id || 'South Africa')
+            + escapeHtml(reviewCountryLabel)
             + ' &middot; ' + escapeHtml(s.link)
             + '</div>'
             + '<div class="review-item__desc">' + escapeHtml(s.description) + (s.detailed_description ? ' <span style="font-size:11px;color:var(--ink-faded,#888);">📝 Detailed</span>' : '') + '</div>'
@@ -1991,7 +1848,7 @@
         // Apply any active search filter after rendering
         applySearchFilter();
         reconcileBatchSelection();
-        markShown('submissions', key);
+        markShown('submissions', viewKey);
 
       })
       .catch(function(err) {
@@ -2525,9 +2382,10 @@
               // Add child button (only for top-level tags)
               if (!isChild) {
                 var addChild = document.createElement('button');
+                addChild.type = 'button';
                 addChild.textContent = '+';
                 addChild.title = 'Add sub-tag';
-                addChild.style.cssText = 'background:none;border:1px solid var(--border-warm);border-radius:3px;color:var(--ink-faded);cursor:pointer;margin-left:4px;font-size:11px;padding:0 4px;';
+                addChild.className = 'tag-chip__action';
                 addChild.addEventListener('click', function(e) {
                   e.stopPropagation();
                   var input = document.createElement('input');
@@ -2560,8 +2418,10 @@
 
               // Delete button
               var delTag = document.createElement('button');
+              delTag.type = 'button';
               delTag.textContent = '×';
-              delTag.style.cssText = 'background:none;border:none;color:var(--feedback-red);cursor:pointer;margin-left:4px;';
+              delTag.title = 'Delete tag';
+              delTag.className = 'tag-chip__action tag-chip__action--del';
               delTag.addEventListener('click', function(ev) {
                 ev.stopPropagation();
                 var label = tag.children ? 'Delete "' + tag.name + '" and its sub-tags?' : 'Delete "' + tag.name + '"?';
@@ -2644,6 +2504,72 @@
     });
 
     // --- Users ---
+    var _userSearchQuery = '';
+    var _userRoleFilter = 'all';
+    var _usersTotalCount = 0;
+
+    function applyUserFilter() {
+      var grid = document.getElementById('user-grid');
+      var countEl = document.getElementById('user-count');
+      if (!grid) return;
+      var cards = grid.querySelectorAll('[data-user-role]');
+      var tokens = _userSearchQuery ? _userSearchQuery.split(/\s+/).filter(Boolean) : [];
+      var visible = 0;
+      cards.forEach(function(card) {
+        var roleMatch = _userRoleFilter === 'all'
+          || (_userRoleFilter === 'banned' ? card.dataset.userBanned === '1' : card.dataset.userRole === _userRoleFilter);
+        var hay = card.dataset.userSearch || '';
+        var textMatch = tokens.every(function(tok) { return hay.indexOf(tok) !== -1; });
+        var show = roleMatch && textMatch;
+        card.style.display = show ? 'flex' : 'none';
+        if (show) visible++;
+      });
+
+      if (countEl) {
+        var filtered = _userRoleFilter !== 'all' || tokens.length > 0;
+        countEl.textContent = filtered
+          ? visible + ' / ' + _usersTotalCount + ' users'
+          : _usersTotalCount + ' registered user' + (_usersTotalCount !== 1 ? 's' : '');
+      }
+
+      var emptyEl = document.getElementById('user-search-empty');
+      if (_usersTotalCount > 0 && visible === 0) {
+        if (!emptyEl) {
+          emptyEl = document.createElement('p');
+          emptyEl.id = 'user-search-empty';
+          emptyEl.style.cssText = 'color:var(--ink-faded);padding:24px 0;text-align:center;';
+          emptyEl.textContent = 'No matching users.';
+          grid.appendChild(emptyEl);
+        } else {
+          emptyEl.style.display = '';
+        }
+      } else if (emptyEl) {
+        emptyEl.style.display = 'none';
+      }
+    }
+
+    (function bindUserFilterOnce() {
+      var input = document.getElementById('user-search');
+      if (input) {
+        input.addEventListener('input', function() {
+          _userSearchQuery = this.value.trim().toLowerCase();
+          applyUserFilter();
+        });
+      }
+      var tabs = document.getElementById('user-role-tabs');
+      if (tabs) {
+        tabs.addEventListener('click', function(e) {
+          var btn = e.target.closest('[data-user-role]');
+          if (!btn) return;
+          _userRoleFilter = btn.getAttribute('data-user-role') || 'all';
+          tabs.querySelectorAll('[data-user-role]').forEach(function(b) {
+            b.classList.toggle('is-active', b === btn);
+          });
+          applyUserFilter();
+        });
+      }
+    })();
+
     function loadUsers(opts) {
       var key = 'users';
       if (skipIfCached('users', key, opts)) return Promise.resolve();
@@ -2653,15 +2579,26 @@
       return fetchOnce(key, '/api/users', parseJSON)
         .then(function(data) {
           if (!data || !data.users) { markShown('users', key); return; }
+          _usersTotalCount = data.users.length;
           count.textContent = data.users.length + ' registered user' + (data.users.length !== 1 ? 's' : '');
           if (data.users.length === 0) {
             grid.innerHTML = '<p>No users yet.</p>';
+            markShown('users', key);
             return;
           }
           grid.innerHTML = '';
           data.users.forEach(function(u) {
             var card = document.createElement('div');
             card.style.cssText = 'display:flex;align-items:center;gap:12px;padding:12px 16px;background:var(--paper-light,#faf8f3);border:1px solid var(--border-warm,#e0d8cc);border-radius:var(--radius);margin-bottom:8px;';
+            card.dataset.userRole = u.role || 'user';
+            card.dataset.userBanned = u.status === 'banned' ? '1' : '0';
+            card.dataset.userSearch = [
+              u.username,
+              u.raw_username,
+              u.display_name,
+              u.role,
+              u.status === 'banned' ? 'banned' : ''
+            ].filter(Boolean).join(' ').toLowerCase();
 
             var effectiveName = u.display_name || u.username || 'User';
             var hasImage = u.avatar_url && !u.avatar_url.includes('cdn.discordapp.com/embed/avatars');
@@ -2810,6 +2747,7 @@
               window.applyAvatarDecoration(hasImage ? avatar : placeholder, u.equipped_title, u.equipped_tier, { userName: effectiveName });
             }
           });
+          applyUserFilter();
           markShown('users', key);
         })
         .catch(function(e) {
@@ -2955,31 +2893,68 @@
       var key = 'notes';
       if (skipIfCached('notes', key, opts)) return Promise.resolve();
       var list = document.getElementById('notes-list');
-      list.innerHTML = '<div style="color:var(--ink-faded);">Loading…</div>';
+      list.innerHTML = '<div class="review-notes-empty">Loading…</div>';
       return fetchOnce(key, '/api/review?status=pending', parseJSON)
         .then(function(data) {
           var notes = data.notes || [];
           list.innerHTML = '';
           if (notes.length === 0) {
-            list.innerHTML = '<div style="color:var(--ink-faded);">No notes.</div>';
+            list.innerHTML = '<div class="review-notes-empty">No notes.</div>';
+            markShown('notes', key);
             return;
           }
           notes.forEach(function(n) {
-            // Note card: header row (meta left, actions right on the SAME line), body below.
-            var row = document.createElement('div');
-            row.style.cssText = 'padding:12px;background:var(--paper-light);border:1px solid var(--border-warm);border-radius:8px;display:flex;flex-direction:column;';
+            var isPending = n.status === 'pending';
+            var countryInfo = window._countryMap && window._countryMap[n.country_id];
+            if (!countryInfo && _cache['countries'] && _cache['countries'].data && Array.isArray(_cache['countries'].data.countries)) {
+              countryInfo = _cache['countries'].data.countries.find(function(c) { return c.id === n.country_id; });
+            }
+            var countryLabel = (countryInfo && countryInfo.name) || countryNames[n.country_id] || n.country_id;
+            var flagCode = countryInfo && countryInfo.flag;
+
+            var card = document.createElement('article');
+            card.className = 'review-note-card';
+            card.style.setProperty('--status', isPending ? '#f4d35e' : '#4a7c59');
+
+            var statusLabel = isPending ? 'Pending' : 'Approved';
+            var corner = document.createElement('span');
+            corner.className = 'review-note-card__status';
+            corner.setAttribute('role', 'img');
+            corner.setAttribute('aria-label', statusLabel);
+            corner.title = statusLabel;
+            card.appendChild(corner);
 
             var head = document.createElement('div');
-            head.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;';
+            head.className = 'review-note-card__head';
+
             var meta = document.createElement('div');
-            meta.style.cssText = 'font-size:12px;color:var(--ink-faded);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
-            meta.textContent = n.username + ' · ' + (countryNames[n.country_id] || n.country_id) + ' · ' + n.status;
+            meta.className = 'review-note-card__meta';
+
+            var fallbackText = document.createElement('span');
+            fallbackText.className = 'review-note-card__flag-fallback';
+            fallbackText.textContent = countryLabel;
+
+            if (flagCode) {
+              var flagImg = document.createElement('img');
+              flagImg.className = 'review-note-card__flag';
+              flagImg.src = 'https://flagcdn.com/w40/' + flagCode + '.png';
+              flagImg.alt = countryLabel;
+              flagImg.title = countryLabel;
+              fallbackText.hidden = true;
+              flagImg.onerror = function() {
+                this.style.display = 'none';
+                fallbackText.hidden = false;
+              };
+              meta.appendChild(flagImg);
+            }
+            meta.appendChild(fallbackText);
             head.appendChild(meta);
 
             var actions = document.createElement('div');
-            actions.style.cssText = 'display:flex;gap:6px;flex:0 0 auto;';
-            if (n.status === 'pending') {
+            actions.className = 'review-note-card__actions';
+            if (isPending) {
               var approveBtn = document.createElement('button');
+              approveBtn.type = 'button';
               approveBtn.className = 'review-btn--approve';
               approveBtn.textContent = 'Approve';
               approveBtn.addEventListener('click', function() {
@@ -2992,22 +2967,48 @@
               actions.appendChild(approveBtn);
             }
             var deleteBtn = makeReviewIconBtn('delete', 'Delete note', 'review-btn--delete', function() {
-              disableWhile(deleteBtn, null, fetch('/api/review', {
-                method: 'PATCH',
-                headers: { 'Content-Type': 'application/json', 'x-csrf-token': window._csrfToken || '' },
-                body: JSON.stringify({ action: 'note_delete', id: n.id })
-              })).then(function() { loadNotes(); });
+              window.GeoUI.confirm({
+                title: 'Delete Note',
+                message: 'Delete this note by ' + (n.username || 'user') + '?',
+                okLabel: 'Delete',
+                okVariant: 'danger',
+                variant: 'danger',
+                icon: 'danger'
+              }).then(function(ok) {
+                if (!ok) return;
+                disableWhile(deleteBtn, null, fetch('/api/review', {
+                  method: 'PATCH',
+                  headers: { 'Content-Type': 'application/json', 'x-csrf-token': window._csrfToken || '' },
+                  body: JSON.stringify({ action: 'note_delete', id: n.id })
+                })).then(function() { loadNotes(); });
+              });
             });
             actions.appendChild(deleteBtn);
             head.appendChild(actions);
-            row.appendChild(head);
+            card.appendChild(head);
 
             var body = document.createElement('div');
-            body.style.cssText = 'font-size:14px;white-space:pre-wrap;word-break:break-word;';
+            body.className = 'review-note-card__body';
             body.textContent = n.note;
-            row.appendChild(body);
+            card.appendChild(body);
 
-            list.appendChild(row);
+            var foot = document.createElement('div');
+            foot.className = 'review-note-card__foot';
+            var authorEl = document.createElement('span');
+            authorEl.textContent = n.username || 'Unknown';
+            foot.appendChild(authorEl);
+            if (n.created_at) {
+              var dateEl = document.createElement('span');
+              try {
+                dateEl.textContent = new Date(n.created_at).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
+              } catch (_) {
+                dateEl.textContent = String(n.created_at).substring(0, 10);
+              }
+              foot.appendChild(dateEl);
+            }
+            card.appendChild(foot);
+
+            list.appendChild(card);
           });
           markShown('notes', key);
         })

@@ -29,7 +29,7 @@
        requests — they are deliberately absent. -->
   <link rel="dns-prefetch" href="https://flagcdn.com" />
   <script src="js/theme.js?v=3"></script>
-  <link rel="stylesheet" href="css/style.css?v=195" />
+  <link rel="stylesheet" href="css/style.css?v=213" />
   <script>
     // Batch 1 — cards/map core data: countries only, render as soon as it arrives
     window.__homeDataCore = fetch('/api/countries').then(function(r) {
@@ -107,49 +107,6 @@
   <section class="countries" id="countries" hidden>
     <div class="countries__grid" id="country-grid"></div>
   </section>
-
-  <!-- Proposal Modal -->
-  <div id="proposal-backdrop" class="proposal-backdrop" hidden aria-hidden="true"></div>
-  <div id="proposal-modal" class="proposal-modal" role="dialog" aria-modal="true" aria-labelledby="proposal-modal-title" hidden>
-    <div class="proposal-modal__header">
-      <h3 id="proposal-modal-title">Propose a New Country / Region</h3>
-      <button class="proposal-modal__close" id="proposal-modal-close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
-    </div>
-    <div class="proposal-modal__body">
-      <div class="proposal-section">
-        <label for="proposal-country-select">Country</label>
-        <p class="proposal-hint">Select from the list. Don't see it? It may already be on GeoGuide.</p>
-        <select id="proposal-country-select" style="width:100%;">
-          <option value="">-- Select a country --</option>
-        </select>
-      </div>
-      <div class="proposal-divider"><span>or</span></div>
-      <div class="proposal-section">
-        <label for="proposal-region">Region</label>
-        <p class="proposal-hint">e.g. Alaska / Nordics / South-East Asia, etc. Max 20 characters.</p>
-        <input type="text" id="proposal-region" maxlength="20" placeholder="Enter region name" />
-      </div>
-      <div class="proposal-divider"></div>
-      <div class="proposal-section">
-        <label>Your goal</label>
-        <div class="proposal-meta-toggle" id="proposal-meta-toggle" role="radiogroup" aria-label="Meta goal">
-          <button type="button" class="meta-toggle-btn" data-value="provide" aria-pressed="false">Provide meta</button>
-          <button type="button" class="meta-toggle-btn" data-value="learn" aria-pressed="false">Learn meta</button>
-        </div>
-      </div>
-      <div class="proposal-divider"></div>
-      <div class="proposal-section">
-        <label for="proposal-reason">Reason (optional)</label>
-        <p class="proposal-hint">Why should this country or region be added? Max 60 characters.</p>
-        <textarea id="proposal-reason" maxlength="60" rows="2" placeholder="Brief reason..."></textarea>
-      </div>
-      <div class="proposal-modal__actions">
-        <button id="proposal-cancel-btn" class="modal-btn modal-btn--ghost">Cancel</button>
-        <button id="proposal-submit-btn" class="modal-btn modal-btn--primary">Submit Proposal</button>
-      </div>
-      <div id="proposal-error" style="color:var(--feedback-red);font-size:13px;margin-top:8px;display:none;"></div>
-    </div>
-  </div>
 
   <section class="recent-updates" id="most-useful" hidden>
     <h2 class="recent-updates__title">Most Useful Meta</h2>
@@ -241,7 +198,7 @@
     <!-- 未登录态。结构照 submit / profile / my-submissions 三页共用的 #login-gate，只是
          去掉那边的 "Login Required" 大标题、内边距收窄，免得在首页区块里显得臃肿。 -->
     <div class="recent-updates__gate" id="recent-gate" hidden>
-      <p>Please log in with Discord to see your own submissions.</p>
+      <p>Please sign in to see your own submissions.</p>
       <a href="/api/auth?action=login" class="form-submit">Login with Discord</a>
     </div>
     <!-- 鼓励语。两种情况共用一条：0 条已批准、以及只提交过 1 个国家且 ≤3 条。
@@ -268,10 +225,10 @@
   </footer>
 
   <script src="js/decorations.js?v=2"></script>
-  <script src="js/auth.js?v=13"></script>
-  <script src="js/guest-gate.js?v=2"></script>
-  <script src="js/utils.js?v=31"></script>
-  <script src="js/world-map.js?v=19"></script>
+  <script src="js/auth.js?v=17"></script>
+  <script src="js/guest-gate.js?v=5"></script>
+  <script src="js/utils.js?v=41"></script>
+  <script src="js/world-map.js?v=23"></script>
   <script>
   /* ============================================================
      首页 "Most Contributed" 贡献者星图
@@ -1337,51 +1294,53 @@
         };
       }
       window._countryMap = map;
-      // 首页显示名覆盖:港澳台用官方英文名(卡片/地图 tooltip/最近动态一致),底层 id 不变
-      var HOME_TERRITORY_NAMES = { 'hk': 'Hong Kong SAR', 'mo': 'Macau SAR', 'tw': 'Chinese Taipei' };
+      // 复用 utils.js 的领土显示名与旗帜规则（Hong Kong SAR / Macau SAR / Chinese Taipei + noFlag）
       Object.keys(map).forEach(function(id) {
-        var label = HOME_TERRITORY_NAMES[map[id].flag];
-        if (label) map[id].name = label;
+        if (typeof window._applyTerritoryOverride === 'function') {
+          window._applyTerritoryOverride(map[id]);
+        }
       });
       // world-map.js 可能加载失败（404/被拦截/解析错误）：静默跳过，避免中断整页渲染
       if (typeof window.renderWorldMap === 'function') window.renderWorldMap(map);
 
-      // --- Country Cards ---
+      // --- Country Cards (only countries with >= 1 approved meta) ---
       var grid = document.getElementById('country-grid');
       grid.innerHTML = '';
-      var ids = sortCountryIds(map);
+      var ids = sortCountryIds(map).filter(function(id) {
+        return (map[id].region_count || 0) > 0;
+      });
       ids.forEach(function(id) {
         var c = map[id];
         var card = document.createElement('a');
         card.className = 'country-card';
         card.href = '/explore?country=' + id;
-        var flag = document.createElement('img');
-        flag.className = 'country-card__flag';
-        flag.src = 'https://flagcdn.com/w160/' + c.flag + '.png';
-        flag.alt = c.name;
-        flag.loading = 'lazy';
-        flag.decoding = 'async';
-        flag.onerror = function() { this.style.display = 'none'; };
+        if (c.flag && !c.noFlag) {
+          var flag = document.createElement('img');
+          flag.className = 'country-card__flag';
+          flag.src = 'https://flagcdn.com/w160/' + c.flag + '.png';
+          flag.alt = c.name;
+          flag.loading = 'lazy';
+          flag.decoding = 'async';
+          flag.onerror = function() { this.style.display = 'none'; };
+          card.appendChild(flag);
+        }
         var nameEl = document.createElement('div');
         nameEl.className = 'country-card__name';
         nameEl.textContent = c.name;
         var count = document.createElement('div');
         count.className = 'country-card__count';
         count.textContent = (c.region_count || 0) + ' regions';
-        card.appendChild(flag);
         card.appendChild(nameEl);
         card.appendChild(count);
         grid.appendChild(card);
       });
 
-      // + card to propose new country/region
-      var plusCard = document.createElement('button');
+      // + card to directly contribute the first meta for any country
+      var plusCard = document.createElement('a');
       plusCard.className = 'country-card country-card--add';
-      plusCard.setAttribute('aria-label', 'Propose a new country or region');
-      plusCard.innerHTML = '<div class="country-card__plus">+</div><div class="country-card__name">Propose New</div><div class="country-card__count">Country / Region</div>';
-      plusCard.addEventListener('click', function() {
-        openProposalModal();
-      });
+      plusCard.href = '/submit';
+      plusCard.setAttribute('aria-label', 'Contribute a meta for a new country');
+      plusCard.innerHTML = '<div class="country-card__plus">+</div><div class="country-card__name">Contribute Meta</div><div class="country-card__count">Add a new entry</div>';
       grid.appendChild(plusCard);
 
       // Batch 1 done — render hero stats and fade in view toggle + world map + hero stats
@@ -2350,240 +2309,222 @@ function showToast(msg, isHtml) {
   }, 4000);
 }
 
-// --- Proposal Modal ---
-var PRC_COUNTRY_LIST = [
-  "Afghanistan", "Albania", "Algeria", "Andorra", "Angola", "Antigua and Barbuda", "Argentina", "Armenia", "Australia", "Austria", "Azerbaijan",
-  "Bahamas", "Bahrain", "Bangladesh", "Barbados", "Belarus", "Belgium", "Belize", "Benin", "Bhutan", "Bolivia", "Bosnia and Herzegovina", "Botswana", "Brazil", "Brunei", "Bulgaria", "Burkina Faso", "Burundi",
-  "Cabo Verde", "Cambodia", "Cameroon", "Central African Republic", "Chad", "Chile", "China", "Colombia", "Comoros", "Congo", "Costa Rica", "Cote d'Ivoire", "Croatia", "Cuba", "Cyprus", "Czech Republic",
-  "Democratic Republic of the Congo", "Denmark", "Djibouti", "Dominica", "Dominican Republic",
-  "Ecuador", "Egypt", "El Salvador", "Equatorial Guinea", "Eritrea", "Estonia", "Eswatini", "Ethiopia",
-  "Fiji", "Finland", "France",
-  "Gabon", "Gambia", "Georgia", "Germany", "Ghana", "Greece", "Grenada", "Guatemala", "Guinea", "Guinea-Bissau", "Guyana",
-  "Haiti", "Honduras", "Hungary",
-  "Iceland", "India", "Indonesia", "Iran", "Iraq", "Ireland", "Israel", "Italy",
-  "Jamaica", "Japan", "Jordan",
-  "Kazakhstan", "Kenya", "Kiribati", "Kuwait", "Kyrgyzstan",
-  "Laos", "Latvia", "Lebanon", "Lesotho", "Liberia", "Libya", "Liechtenstein", "Lithuania", "Luxembourg",
-  "Madagascar", "Malawi", "Malaysia", "Maldives", "Mali", "Malta", "Marshall Islands", "Mauritania", "Mauritius", "Mexico", "Micronesia", "Moldova", "Monaco", "Mongolia", "Montenegro", "Morocco", "Mozambique", "Myanmar",
-  "Namibia", "Nauru", "Nepal", "Netherlands", "New Zealand", "Nicaragua", "Niger", "Nigeria", "North Korea", "North Macedonia", "Norway",
-  "Oman",
-  "Pakistan", "Palau", "Palestine", "Panama", "Papua New Guinea", "Peru", "Philippines", "Poland", "Portugal",
-  "Qatar",
-  "Romania", "Russia", "Rwanda",
-  "Saint Kitts and Nevis", "Saint Lucia", "Saint Vincent and the Grenadines", "Samoa", "San Marino", "Sao Tome and Principe", "Saudi Arabia", "Senegal", "Serbia", "Seychelles", "Sierra Leone", "Singapore", "Slovakia", "Slovenia", "Solomon Islands", "Somalia", "South Africa", "South Korea", "South Sudan", "Spain", "Sri Lanka", "Sudan", "Suriname", "Sweden", "Switzerland", "Syria",
-  "Tajikistan", "Tanzania", "Thailand", "Timor-Leste", "Togo", "Tonga", "Trinidad and Tobago", "Tunisia", "Turkmenistan", "Tuvalu",
-  "Uganda", "Ukraine", "United Arab Emirates", "United Kingdom", "Uruguay", "Uzbekistan",
-  "Vanuatu", "Vatican City", "Venezuela", "Vietnam",
-  "Yemen",
-  "Zambia", "Zimbabwe"
-];
+// --- Empty Country 2-Step Contribution Dialog ---
+var _submitAssetsPrefetched = false;
+var _prefetchedSubmitDocs = {};
+var _tagsPrefetched = false;
 
-// SVG 国家名（@svg-maps/world，源自 Natural Earth）与 PRC 列表命名不一致的别名映射，
-// 用于世界地图点击灰色国家时正确预选提案弹窗的下拉项。
-var COUNTRY_NAME_ALIASES = {
-  "Côte d'Ivoire": "Cote d'Ivoire",
-  "Macedonia": "North Macedonia",
-  "Swaziland": "Eswatini",
-  "Democratic Republic of Congo": "Democratic Republic of the Congo",
-  "Republic of Congo": "Congo",
-  "Brunei Darussalam": "Brunei",
-  "Cape Verde": "Cabo Verde"
-};
+function _appendHeadLink(rel, href, asType) {
+  if (!document.head || !href) return;
+  var l = document.createElement('link');
+  l.rel = rel;
+  l.href = href;
+  if (asType) l.as = asType;
+  document.head.appendChild(l);
+}
 
-function openProposalModal(preselectName) {
-  var modal = document.getElementById('proposal-modal');
-  var backdrop = document.getElementById('proposal-backdrop');
-  var select = document.getElementById('proposal-country-select');
+// Warm up /submit static CSS/JS & CDN TLS while user is reading the contribution prompt
+function _prefetchSubmitAssets() {
+  if (_submitAssetsPrefetched) return;
+  _submitAssetsPrefetched = true;
+  _appendHeadLink('preconnect', 'https://unpkg.com');
+  [
+    ['https://unpkg.com/leaflet@1.9.4/dist/leaflet.css', 'style'],
+    ['https://unpkg.com/@geoman-io/leaflet-geoman-free@2.20.0/dist/leaflet-geoman.css', 'style'],
+    ['https://unpkg.com/leaflet@1.9.4/dist/leaflet.js', 'script'],
+    ['https://unpkg.com/@geoman-io/leaflet-geoman-free@2.20.0/dist/leaflet-geoman.js', 'script'],
+    ['https://unpkg.com/leaflet-polylinedecorator@1.6.0/dist/leaflet.polylineDecorator.js', 'script'],
+    ['https://unpkg.com/leaflet.gridlayer.googlemutant@0.16.0/dist/Leaflet.GoogleMutant.js', 'script'],
+    ['js/config.js?v=8', 'script'],
+    ['js/basemap.js?v=4', 'script']
+  ].forEach(function(item) {
+    _appendHeadLink('prefetch', item[0], item[1]);
+  });
+}
 
-  // Clear any pending close timeout (prevents race with open)
-  clearTimeout(modal._closeTimeout);
+// Step 2: prefetch the two target /submit URLs & warm /api/tags into sessionStorage
+function _prefetchSubmitStep2(slug) {
+  ['country', 'region'].forEach(function(scope) {
+    var url = '/submit?' + (slug ? 'country=' + encodeURIComponent(slug) + '&' : '') + 'scope=' + scope;
+    if (!_prefetchedSubmitDocs[url]) {
+      _prefetchedSubmitDocs[url] = true;
+      _appendHeadLink('prefetch', url, 'document');
+    }
+  });
+  if (_tagsPrefetched) return;
+  _tagsPrefetched = true;
+  try {
+    var cached = sessionStorage.getItem('geoguide_tags_cache');
+    if (cached) {
+      var parsed = JSON.parse(cached);
+      if (parsed && parsed.ts && (Date.now() - parsed.ts) < 120000 && parsed.data) return;
+    }
+  } catch (_) {}
+  fetch('/api/tags')
+    .then(function(r) { return r.ok ? r.json() : null; })
+    .then(function(data) {
+      if (data && data.categories) {
+        try {
+          sessionStorage.setItem('geoguide_tags_cache', JSON.stringify({ ts: Date.now(), data: data }));
+        } catch (_) {}
+      }
+    })
+    .catch(function() {});
+}
 
-  // Populate country dropdown — filter out existing countries
-  select.innerHTML = '<option value="">-- Select a country --</option>';
-  var existingNames = {};
-  if (window._countryMap) {
-    Object.keys(window._countryMap).forEach(function(id) {
-      existingNames[window._countryMap[id].name] = true;
+function _resolveEmptyCountrySlug(info) {
+  if (info && info.id) return Promise.resolve(info.id);
+  if (typeof window._loadCountryCatalog !== 'function') {
+    var fallback = (info && info.name ? info.name : '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    return Promise.resolve(fallback);
+  }
+  return window._loadCountryCatalog().then(function(catalog) {
+    var hit = (info.iso && window._lookupCountryCatalog(info.iso, catalog))
+      || (info.name && window._lookupCountryCatalog(info.name, catalog));
+    return hit ? hit.id : '';
+  });
+}
+
+window.openEmptyCountryModal = function(info) {
+  var name = (info && info.name) || 'this country';
+  var iso = (info && info.iso) || '';
+  var noFlag = !!(info && info.noFlag);
+
+  if (!window.GeoUI || typeof window.GeoUI.modal !== 'function') return;
+
+  _prefetchSubmitAssets();
+  var slugPromise = _resolveEmptyCountrySlug(info);
+
+  function goToSubmit(scope, ctx) {
+    slugPromise.then(function(slug) {
+      var qs = [];
+      if (slug) qs.push('country=' + encodeURIComponent(slug));
+      if (scope) qs.push('scope=' + encodeURIComponent(scope));
+      var targetUrl = '/submit' + (qs.length ? '?' + qs.join('&') : '');
+      if (!window._user && ctx && typeof ctx.update === 'function') {
+        var loginHref = typeof window.buildLoginUrl === 'function'
+          ? window.buildLoginUrl(targetUrl, '/')
+          : '/api/auth?action=login&return_to=' + encodeURIComponent(targetUrl);
+        ctx.update({
+          title: 'Sign in to continue',
+          titleAddon: function() {
+            var chip = document.createElement('span');
+            chip.className = 'gg-dialog__country-chip';
+            if (!noFlag && iso) {
+              var img = document.createElement('img');
+              img.className = 'gg-dialog__country-flag';
+              img.src = 'https://flagcdn.com/w40/' + encodeURIComponent(iso) + '.png';
+              img.alt = '';
+              img.setAttribute('aria-hidden', 'true');
+              img.onerror = function() { this.style.display = 'none'; };
+              chip.appendChild(img);
+            }
+            var lbl = document.createElement('span');
+            lbl.textContent = name;
+            chip.appendChild(lbl);
+            return chip;
+          },
+          beforeMessage: null,
+          message: 'Sign in to contribute metas.',
+          bodyContent: null,
+          actions: [
+            { id: 'login', label: 'Login with Discord', variant: 'primary', href: loginHref, autofocus: true }
+          ]
+        });
+        return;
+      }
+      if (ctx) ctx.close(scope);
+      window.location.href = targetUrl;
     });
   }
-  PRC_COUNTRY_LIST.forEach(function(name) {
-    if (!existingNames[name]) {
-      var opt = document.createElement('option');
-      opt.value = name;
-      opt.textContent = name;
-      select.appendChild(opt);
+
+  function buildCountryBadge() {
+    var wrap = document.createElement('div');
+    wrap.className = 'empty-country-dialog__country';
+    if (!noFlag && iso) {
+      var img = document.createElement('img');
+      img.className = 'empty-country-dialog__flag';
+      img.src = 'https://flagcdn.com/w80/' + encodeURIComponent(iso) + '.png';
+      img.alt = '';
+      img.setAttribute('aria-hidden', 'true');
+      img.onerror = function() { this.style.display = 'none'; };
+      wrap.appendChild(img);
     }
-  });
-
-  // Bind dimming — set onchange/onfocus directly on the element objects
-  var regionInput = document.getElementById('proposal-region');
-  var regionEl = regionInput.parentElement;
-  var countryEl = select.parentElement;
-  select.onclick = function() {
-    countryEl.style.opacity = ''; countryEl.style.pointerEvents = '';
-    regionEl.style.opacity = '0.3'; regionEl.style.pointerEvents = 'none';
-  };
-  select.onchange = function() {
-    if (!select.value) { resetDim(); }
-  };
-  select.onblur = function() {
-    if (!select.value) { resetDim(); }
-  };
-  regionInput.oninput = function() {
-    if (regionInput.value.trim()) { countryEl.style.opacity = '0.3'; countryEl.style.pointerEvents = 'none'; }
-    else { resetDim(); }
-  };
-  function resetDim() {
-    countryEl.style.opacity = ''; countryEl.style.pointerEvents = '';
-    regionEl.style.opacity = ''; regionEl.style.pointerEvents = '';
+    var label = document.createElement('span');
+    label.textContent = name;
+    wrap.appendChild(label);
+    return wrap;
   }
 
-  // Reset form
-  document.getElementById('proposal-region').value = '';
-  document.getElementById('proposal-reason').value = '';
-  document.getElementById('proposal-error').style.display = 'none';
-  setMetaIntent(null);
-  // Reset dimming
-  resetDim();
-
-  // 世界地图点击「未覆盖国家」时预选该国
-  if (preselectName) {
-    // SVG 名与 PRC 列表名不一致时先归一化，否则精确匹配不上（如 Côte d'Ivoire → Cote d'Ivoire）
-    var target = COUNTRY_NAME_ALIASES[preselectName] || preselectName;
-    for (var optIdx = 0; optIdx < select.options.length; optIdx++) {
-      if (select.options[optIdx].value === target) {
-        select.value = target;
-        countryEl.style.opacity = ''; countryEl.style.pointerEvents = '';
-        regionEl.style.opacity = '0.3'; regionEl.style.pointerEvents = 'none';
-        break;
-      }
-    }
+  function buildScopeChoices(ctx) {
+    var list = document.createElement('div');
+    list.className = 'scope-choice';
+    list.setAttribute('role', 'radiogroup');
+    list.setAttribute('aria-label', 'Submission scope');
+    var items = [
+      { scope: 'region', label: 'Specific area' },
+      { scope: 'country', label: 'Whole country/region' }
+    ];
+    items.forEach(function(item) {
+      var opt = document.createElement('label');
+      opt.className = 'scope-choice__opt';
+      opt.setAttribute('data-scope', item.scope);
+      var radio = document.createElement('input');
+      radio.type = 'radio';
+      radio.name = 'empty-country-scope';
+      radio.value = item.scope;
+      var text = document.createElement('span');
+      text.textContent = item.label;
+      opt.appendChild(radio);
+      opt.appendChild(text);
+      radio.addEventListener('change', function() {
+        list.querySelectorAll('.scope-choice__opt').forEach(function(el) {
+          el.classList.toggle('is-selected', el === opt);
+        });
+        goToSubmit(item.scope, ctx);
+      });
+      list.appendChild(opt);
+    });
+    return list;
   }
 
-  // Show
-  modal.hidden = false;
-  backdrop.hidden = false;
-  backdrop.removeAttribute('aria-hidden');
-  document.body.style.overflow = 'hidden';
-  requestAnimationFrame(function() {
-    modal.classList.add('is-open');
-    backdrop.classList.add('is-open');
-  });
-}
-
-function closeProposalModal() {
-  var modal = document.getElementById('proposal-modal');
-  var backdrop = document.getElementById('proposal-backdrop');
-  modal.classList.remove('is-open');
-  backdrop.classList.remove('is-open');
-  modal._closeTimeout = setTimeout(function() {
-    modal.hidden = true;
-    backdrop.hidden = true;
-    backdrop.setAttribute('aria-hidden', 'true');
-    document.body.style.overflow = '';
-  }, 250);
-}
-
-var metaIntent = null;
-function setMetaIntent(value) {
-  metaIntent = value;
-  document.querySelectorAll('#proposal-meta-toggle .meta-toggle-btn').forEach(function(b) {
-    var on = b.getAttribute('data-value') === value;
-    b.classList.toggle('is-selected', on);
-    b.setAttribute('aria-pressed', on ? 'true' : 'false');
-  });
-}
-document.querySelectorAll('#proposal-meta-toggle .meta-toggle-btn').forEach(function(b) {
-  b.addEventListener('click', function() { setMetaIntent(b.getAttribute('data-value')); });
-});
-setMetaIntent(null);
-
-document.getElementById('proposal-submit-btn').addEventListener('click', function() {
-  var countryVal = document.getElementById('proposal-country-select').value;
-  var regionVal = document.getElementById('proposal-region').value.trim();
-  var reasonVal = document.getElementById('proposal-reason').value.trim();
-  var errorEl = document.getElementById('proposal-error');
-
-  // Determine which field was filled
-  var proposedName, proposalType;
-  if (countryVal && regionVal) {
-    errorEl.textContent = 'Please fill in either Country or Region, not both.';
-    errorEl.style.display = 'block';
-    return;
-  }
-  if (countryVal) {
-    proposedName = countryVal;
-    proposalType = 'country';
-  } else if (regionVal) {
-    proposedName = regionVal;
-    proposalType = 'region';
-  } else {
-    errorEl.textContent = 'Please select a country or enter a region name.';
-    errorEl.style.display = 'block';
-    return;
+  function step1Config() {
+    return {
+      title: 'Uncharted Territory',
+      beforeMessage: buildCountryBadge,
+      message: "You've discovered a country/region with no metas yet. Share your local knowledge to help unlock " + name + ' on GeoGuide.',
+      bodyContent: null,
+      actions: [
+        { id: 'later', label: 'Not now', variant: 'ghost' },
+        {
+          id: 'yes',
+          label: 'Yes, contribute',
+          variant: 'primary',
+          autofocus: true,
+          onClick: function(ctx) {
+            slugPromise.then(_prefetchSubmitStep2);
+            ctx.update(step2Config());
+          }
+        }
+      ]
+    };
   }
 
-  if (proposalType === 'region' && proposedName.length > 20) {
-    errorEl.textContent = 'Region name must be 20 characters or fewer.';
-    errorEl.style.display = 'block';
-    return;
-  }
-  if (proposedName.length < 2) {
-    errorEl.textContent = 'Name must be at least 2 characters.';
-    errorEl.style.display = 'block';
-    return;
-  }
-  if (reasonVal.length > 60) {
-    errorEl.textContent = 'Reason must be 60 characters or fewer.';
-    errorEl.style.display = 'block';
-    return;
-  }
-  if (!metaIntent) {
-    errorEl.textContent = 'Please choose whether you want to provide or learn meta.';
-    errorEl.style.display = 'block';
-    return;
+  function step2Config() {
+    return {
+      title: 'What kind of meta for ' + name + '?',
+      beforeMessage: null,
+      message: '',
+      bodyContent: buildScopeChoices,
+      actions: []
+    };
   }
 
-  if (!window._user) {
-    errorEl.innerHTML = 'Please <a href="/api/auth?action=login" style="color:var(--soil-dark);text-decoration:underline;">login with Discord</a> to submit proposals.';
-    errorEl.style.display = 'block';
-    return;
-  }
-
-  var btn = document.getElementById('proposal-submit-btn');
-  disableWhile(btn, 'Submitting...', fetch('/api/user-submissions', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-csrf-token': window._csrfToken || '' },
-    body: JSON.stringify({ action: 'propose-country', proposed_name: proposedName, proposal_type: proposalType, reason: reasonVal, meta_intent: metaIntent })
-  })
-  .then(function(r) { return r.json().then(function(data) { return { ok: r.ok, data: data }; }); })
-  .then(function(result) {
-    if (result.data.error) {
-      errorEl.textContent = result.data.error;
-      errorEl.style.display = 'block';
-      return;
-    }
-    // Success
-    closeProposalModal();
-    showToast('Proposal submitted! Thanks for your suggestion.');
-  })
-  .catch(function() {
-    errorEl.textContent = 'Network error. Please try again.';
-    errorEl.style.display = 'block';
-  }));
-});
-
-// Close handlers
-document.getElementById('proposal-modal-close').addEventListener('click', closeProposalModal);
-document.getElementById('proposal-cancel-btn').addEventListener('click', closeProposalModal);
-document.getElementById('proposal-backdrop').addEventListener('click', function(e) {
-  if (e.target === e.currentTarget) closeProposalModal();
-});
-document.addEventListener('keydown', function(e) {
-  if (e.key === 'Escape' && !document.getElementById('proposal-modal').hidden) {
-    closeProposalModal();
-  }
-});
+  var initial = step1Config();
+  initial.id = 'empty-country-dialog';
+  initial.className = 'empty-country-dialog';
+  window.GeoUI.modal(initial);
+};
 </script>
 </body>
 </html>

@@ -30,6 +30,12 @@
   "functions": {
     "api/submissions.js": {
       "includeFiles": "public/**"
+    },
+    "api/submit.js": {
+      "includeFiles": "public/data/country-prefill.json"
+    },
+    "api/review.js": {
+      "includeFiles": "public/data/country-prefill.json"
     }
   },
   "rewrites": [

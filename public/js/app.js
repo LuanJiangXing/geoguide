@@ -301,6 +301,28 @@
       desc.textContent = 'The requested country "' + requestedCountry + '" does not exist or has not been documented yet.';
     }
 
+    var proposeLink = document.getElementById('country-404-propose');
+    var proposeLabel = document.getElementById('country-404-propose-label');
+    if (proposeLink) {
+      proposeLink.href = '/submit';
+      proposeLink.textContent = 'Contribute the first meta →';
+    }
+    if (proposeLabel) {
+      proposeLabel.textContent = 'Want to unlock a new country?';
+    }
+    if (requestedCountry && typeof window._loadCountryCatalog === 'function') {
+      window._loadCountryCatalog().then(function(cat) {
+        var hit = typeof window._lookupCountryCatalog === 'function'
+          ? window._lookupCountryCatalog(requestedCountry, cat)
+          : null;
+        if (hit && proposeLink) {
+          proposeLink.href = '/submit?country=' + encodeURIComponent(hit.id);
+          proposeLink.textContent = 'Contribute the first meta for ' + hit.name + ' →';
+          if (proposeLabel) proposeLabel.textContent = 'No metas yet —';
+        }
+      });
+    }
+
     // 提取所有活跃国家，按名称首字母升序排列（同 submit 页逻辑）
     var ids = Object.keys(countryMap || {}).filter(function(id) {
       var c = countryMap[id];
@@ -332,10 +354,10 @@
         }
       });
 
-      // 底部追加提案选项
+      // 底部追加直接投稿新国家选项
       var proposeOpt = document.createElement('option');
       proposeOpt.value = '__propose__';
-      proposeOpt.textContent = '+ Don’t see your country? Propose it...';
+      proposeOpt.textContent = '+ Unlock a new country — submit the first meta...';
       selectEl.appendChild(proposeOpt);
 
       if (query && matchCount === 1) {
@@ -375,7 +397,7 @@
     if (selectEl) {
       selectEl.onchange = function() {
         if (selectEl.value === '__propose__') {
-          window.location.href = '/submit?action=propose';
+          window.location.href = (proposeLink && proposeLink.href) ? proposeLink.href : '/submit';
           return;
         }
         updateGoState();

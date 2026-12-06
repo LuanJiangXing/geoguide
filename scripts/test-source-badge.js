@@ -306,15 +306,18 @@ async function installRoutes(context) {
 
   const toggle = await page.evaluate(function () {
     const wrap = document.getElementById('source-url-wrap');
-    const chip = document.querySelector('#source-chips .source-chip[data-source="geohints"]');
+    const input = document.getElementById('source-url');
+    const chip = document.querySelector('#source-chips .source-chip[data-source="bilibili"]');
+    const beforeTop = document.getElementById('submit-btn').getBoundingClientRect().top;
     chip.click();
-    const opened = !wrap.hidden && chip.getAttribute('aria-pressed') === 'true';
+    const afterTop = document.getElementById('submit-btn').getBoundingClientRect().top;
+    const opened = !wrap.hidden && chip.getAttribute('aria-pressed') === 'true' && /bilibili\.com/.test(input.placeholder) && Math.abs(afterTop - beforeTop) < 1;
     chip.click();
-    const closed = wrap.hidden && chip.getAttribute('aria-pressed') === 'false';
+    const closed = !wrap.hidden && chip.getAttribute('aria-pressed') === 'false' && input.value === '';
     return { opened, closed };
   });
-  check('C11 clicking a chip reveals the url box', toggle.opened);
-  check('C12 clicking it again deselects and collapses', toggle.closed);
+  check('C11 clicking a chip selects it with zero layout jump', toggle.opened);
+  check('C12 clicking it again deselects cleanly while keeping url box steady', toggle.closed);
 
   const validation = await page.evaluate(function () {
     const chip = document.querySelector('#source-chips .source-chip[data-source="plonkit"]');
@@ -350,7 +353,10 @@ async function installRoutes(context) {
   const EXPECTED = {
     plonkit: 'https://www.plonkit.net/*/*',
     rmrg: 'https://rmrg.me/*',
-    geohints: 'https://geohints.com/meta/*',
+    bilibili: 'https://www.bilibili.com/video/BV...',
+    youtube: 'https://www.youtube.com/watch?v=...',
+    google: 'https://docs.google.com/document/d/... or drive.google.com/file/d/...',
+    discord: 'https://discord.com/channels/.../.../...',
     other: 'https://example.com/*'
   };
   Object.keys(EXPECTED).forEach(function (k) {
@@ -395,22 +401,24 @@ async function installRoutes(context) {
   const h = await page.evaluate(function () {
     const chips = Array.prototype.slice.call(document.querySelectorAll('#source-chips .source-chip'));
     const plonkit = document.querySelector('#source-chips .source-chip[data-source="plonkit"]');
-    const geohints = document.querySelector('#source-chips .source-chip[data-source="geohints"]');
+    const other = document.querySelector('#source-chips .source-chip[data-source="other"]');
     const icon = plonkit.querySelector('.source-chip__icon');
     const before = {
       border: getComputedStyle(plonkit).borderTopWidth,
       bg: getComputedStyle(plonkit).backgroundColor,
-      borderGeohints: getComputedStyle(geohints).borderTopWidth,
-      bgGeohints: getComputedStyle(geohints).backgroundColor,
+      borderOther: getComputedStyle(other).borderTopWidth,
+      bgOther: getComputedStyle(other).backgroundColor,
       iconOpacityIdle: parseFloat(getComputedStyle(icon).opacity),
       height: Math.round(plonkit.getBoundingClientRect().height),
-      // Icon-only buttons need a name on the button itself: the <img> is
-      // aria-hidden and alt="", so without aria-label a screen reader
-      // announces nothing but "button".
       plonkitName: (plonkit.getAttribute('aria-label') || '').trim(),
       rmrgName: (document.querySelector('#source-chips .source-chip[data-source="rmrg"]').getAttribute('aria-label') || '').trim(),
+      bilibiliName: (document.querySelector('#source-chips .source-chip[data-source="bilibili"]').getAttribute('aria-label') || '').trim(),
+      youtubeName: (document.querySelector('#source-chips .source-chip[data-source="youtube"]').getAttribute('aria-label') || '').trim(),
+      googleName: (document.querySelector('#source-chips .source-chip[data-source="google"]').getAttribute('aria-label') || '').trim(),
+      discordName: (document.querySelector('#source-chips .source-chip[data-source="discord"]').getAttribute('aria-label') || '').trim(),
+      hasGeohintsChip: !!document.querySelector('#source-chips .source-chip[data-source="geohints"]'),
       plonkitHasText: plonkit.textContent.trim(),
-      geohintsHasText: geohints.textContent.trim(),
+      otherHasText: other.textContent.trim(),
       chipCount: chips.length
     };
     plonkit.click();
@@ -427,14 +435,15 @@ async function installRoutes(context) {
     return v;
   });
 
-  check('H1 chips have no border', h.border === '0px' && h.borderGeohints === '0px', 'plonkit=' + h.border + ' geohints=' + h.borderGeohints);
-  check('H2 chips have no background fill', /rgba\(0, 0, 0, 0\)|transparent/.test(h.bg) && /rgba\(0, 0, 0, 0\)|transparent/.test(h.bgGeohints), h.bg);
+  check('H1 chips have no border', h.border === '0px' && h.borderOther === '0px', 'plonkit=' + h.border + ' other=' + h.borderOther);
+  check('H2 chips have no background fill', /rgba\(0, 0, 0, 0\)|transparent/.test(h.bg) && /rgba\(0, 0, 0, 0\)|transparent/.test(h.bgOther), h.bg);
   check('H3 icon-only chips carry no visible text', h.plonkitHasText === '', JSON.stringify(h.plonkitHasText));
-  check('H4 text chips still carry their label', h.geohintsHasText === 'GeoHints', h.geohintsHasText);
-  check('H5 icon-only chips have an accessible name', h.plonkitName === 'Plonk It' && h.rmrgName === 'RMRG', h.plonkitName + ' / ' + h.rmrgName);
+  check('H4 text chips still carry their label', h.otherHasText === 'Other', h.otherHasText);
+  check('H5 icon-only chips have accessible names', h.plonkitName === 'Plonk It' && h.rmrgName === 'RMRG' && h.bilibiliName === 'Bilibili' && h.youtubeName === 'YouTube' && h.googleName === 'Google' && h.discordName === 'Discord',
+    [h.plonkitName, h.rmrgName, h.bilibiliName, h.youtubeName, h.googleName, h.discordName].join(' / '));
   check('H6 selected state reads through icon opacity', h.iconOpacityIdle < 0.6 && hPressed === 1, 'idle=' + h.iconOpacityIdle + ' pressed=' + hPressed);
   check('H7 dropping the border did not shrink the touch target', h.height >= 36, 'height=' + h.height + 'px');
-  check('H8 four chips remain', h.chipCount === 4, 'chips=' + h.chipCount);
+  check('H8 seven active chips (geohints removed from picker)', h.chipCount === 7 && !h.hasGeohintsChip, 'chips=' + h.chipCount + ' hasGeohints=' + h.hasGeohintsChip);
 
   check('D1 no uncaught page errors', pageErrors.length === 0, pageErrors.join(' | '));
 

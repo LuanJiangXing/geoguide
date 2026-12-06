@@ -22,7 +22,7 @@
        （实测字形中心偏高 7px，盒子本身仍是 44x44）。 -->
   <script src="js/theme.js?v=3"></script>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <link rel="stylesheet" href="css/style.css?v=195" />
+  <link rel="stylesheet" href="css/style.css?v=213" />
 </head>
 <body class="allow-scroll">
   <nav class="nav">
@@ -117,13 +117,17 @@
 
     <!-- Empty state -->
     <div id="my-empty" style="display:none;text-align:center;padding:40px;color:var(--ink-faded);">
-      No submissions in this category yet.
+      <p id="my-empty-text" style="margin:0 0 14px;">No submissions in this category yet.</p>
+      <a id="my-empty-cta" href="/submit" class="modal-btn modal-btn--primary">+ Submit</a>
     </div>
 
     <!-- Map view (all submissions) -->
     <div id="my-map-wrap" style="display:none;">
       <div id="my-map"></div>
-      <div id="my-map-empty" style="display:none;text-align:center;padding:40px;color:var(--ink-faded);">No submissions to map yet.</div>
+      <div id="my-map-empty" style="display:none;text-align:center;padding:40px;color:var(--ink-faded);">
+        <p style="margin:0 0 14px;">No submissions to map yet.</p>
+        <a href="/submit" class="modal-btn modal-btn--primary">+ Submit</a>
+      </div>
     </div>
 
   </main>
@@ -131,13 +135,13 @@
 
   <div id="login-gate" style="display:none;text-align:center;padding:60px 20px;">
     <h2 style="font-family:var(--font-display);margin-bottom:12px;">Login Required</h2>
-    <p style="color:var(--ink-faded);margin-bottom:20px;">Please log in with Discord to view your submissions.</p>
+    <p style="color:var(--ink-faded);margin-bottom:20px;">Please sign in to view your submissions.</p>
     <a href="/api/auth?action=login" class="form-submit" style="text-decoration:none;display:inline-block;">Login with Discord</a>
   </div>
 
   <script src="js/decorations.js?v=2"></script>
-  <script src="js/auth.js?v=13"></script>
-  <script src="js/utils.js?v=31"></script>
+  <script src="js/auth.js?v=17"></script>
+  <script src="js/utils.js?v=41"></script>
   <script src="js/config.js?v=8"></script>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://unpkg.com/leaflet.gridlayer.googlemutant@0.16.0/dist/Leaflet.GoogleMutant.js"></script>
@@ -564,6 +568,15 @@
       });
     })();
 
+    // Preload 235-country catalog so pending submissions for brand-new countries show name + flag
+    if (typeof window._loadCountryCatalog === 'function') {
+      window._loadCountryCatalog().then(function() {
+        if (currentView === 'list' && submissionsCache[cacheKey(effectiveStatus())]) {
+          renderFromCache();
+        }
+      });
+    }
+
     // Wait for auth to be ready
     window._authReady.then(function(user) {
       if (!user) {
@@ -983,12 +996,23 @@
         results.style.display = 'none';
         results.innerHTML = '';
         empty.style.display = 'block';
+        var emptyText = document.getElementById('my-empty-text');
+        var emptyCta = document.getElementById('my-empty-cta');
+        var msg;
         if (nameFilter) {
-          empty.textContent = 'No submissions matching "' + nameFilter + '".';
+          msg = 'No submissions matching "' + nameFilter + '".';
         } else if (selectedCountry) {
-          empty.textContent = 'No submissions in this category for ' + (countryNames[selectedCountry] || selectedCountry) + '.';
+          msg = 'No submissions in this category for ' + (countryNames[selectedCountry] || selectedCountry) + '.';
         } else {
-          empty.textContent = 'No submissions in this category yet.';
+          msg = 'No submissions in this category yet.';
+        }
+        if (emptyText) emptyText.textContent = msg;
+        else empty.textContent = msg;
+        if (emptyCta) {
+          var isTrash = (currentVisibility === 'trash');
+          emptyCta.hidden = isTrash;
+          emptyCta.style.display = isTrash ? 'none' : '';
+          emptyCta.href = selectedCountry ? ('/submit?country=' + encodeURIComponent(selectedCountry)) : '/submit';
         }
         return;
       }
@@ -1464,9 +1488,12 @@
       var line = document.createElement('div');
       line.className = 'review-item__line2';
 
-      var countryName = countryNames[s.country_id] || s.country_id || 'South Africa';
       var info = s.country_id ? (window._countryMap || {})[s.country_id] : null;
-      if (info && info.flag) {
+      if (!info && s.country_id && typeof window._lookupCountryCatalog === 'function') {
+        info = window._lookupCountryCatalog(s.country_id);
+      }
+      var countryName = (info && info.name) || countryNames[s.country_id] || s.country_id || 'South Africa';
+      if (info && info.flag && !info.noFlag) {
         // 国旗是装饰（alt="" + aria-hidden），国家名必须另挂在 title / aria-label 上 ——
         // 否则只看得见一面旗，看不出是哪个国家。_countryMap 是异步到的，
         // 数据未到或该国没有旗码时退回文字。

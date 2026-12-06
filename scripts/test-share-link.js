@@ -210,7 +210,7 @@ for (const file of htmlFiles) {
 }
 
 const exploreContent = fs.readFileSync(path.join(ROOT, 'public', 'explore.html'), 'utf8');
-check('explore.html has modal.js?v=66', exploreContent.includes('modal.js?v=66'));
+check('explore.html has modal.js?v=67', exploreContent.includes('modal.js?v=67'));
 
 // -------------------------------------------------------------
 // Summary

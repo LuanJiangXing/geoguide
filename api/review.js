@@ -1,5 +1,6 @@
 const { tursoFetch, ensureSchema, checkAdmin, checkCsrf, checkRateLimit, resolveStreetview, safeJson, cleanupTrash } = require('./_lib/turso.js');
 const { syncUserEquippedTier } = require('./_lib/titles.js');
+const { ensureCountryActive } = require('./_lib/country-catalog.js');
 
 module.exports = async function handler(req, res) {
   try {
@@ -233,6 +234,7 @@ module.exports = async function handler(req, res) {
             var drow = draftResult.rows[0];
             if (!drow) continue;
             var targetId = drow[0] ? drow[0].value : null;
+            var batchCountry = (drow[7] && drow[7].value) || 'south-africa';
             if (targetId) {
               // 合并进原行 —— 这是 resubmit 路径之一，首次通过时间要留住。
               // **故意不写 scope**：它创建后不可变，省略即保留存储值（草稿的 scope 必然
@@ -240,7 +242,7 @@ module.exports = async function handler(req, res) {
               // 别单独给某一条"补齐"—— 列定义处的说明在 api/_lib/turso.js。
               await tursoFetch(
                 "UPDATE submissions SET name = ?, description = ?, detailed_description = ?, tags = ?, geojson = ?, streetview = ?, link = ?, country_id = ?, source_type = ?, source_url = ?, status = 'approved', reviewed_at = ?, is_hidden = 0, first_approved_at = COALESCE(first_approved_at, ?) WHERE id = ?",
-                [drow[1].value, drow[2].value, drow[8] ? drow[8].value : '', drow[3].value, drow[4].value, drow[5].value, drow[6].value, drow[7] ? drow[7].value : 'south-africa', (drow[9] && drow[9].value) || '', (drow[10] && drow[10].value) || '', batchNow, batchNow, targetId]
+                [drow[1].value, drow[2].value, drow[8] ? drow[8].value : '', drow[3].value, drow[4].value, drow[5].value, drow[6].value, batchCountry, (drow[9] && drow[9].value) || '', (drow[10] && drow[10].value) || '', batchNow, batchNow, targetId]
               );
               await tursoFetch("DELETE FROM submissions WHERE id = ?", [ids[bi]]);
             } else {
@@ -249,6 +251,7 @@ module.exports = async function handler(req, res) {
                 [batchNow, batchNow, ids[bi]]
               );
             }
+            await ensureCountryActive(batchCountry, tursoFetch);
           }
         } else {
           // Rejecting a draft just rejects the draft row; the original stays
@@ -326,6 +329,7 @@ module.exports = async function handler(req, res) {
             [name.trim(), (description || '').trim(), detailDesc, tagsStr, draftGeojson, (link || '').trim(), JSON.stringify(sv), draftCountry || 'south-africa', draftSourceType, draftSourceUrl, editNow, editNow, targetId]
           );
           await tursoFetch("DELETE FROM submissions WHERE id = ?", [id]);
+          await ensureCountryActive(draftCountry || 'south-africa', tursoFetch);
           return res.status(200).json({ success: true, streetview: sv, merged: true });
         }
 
@@ -348,6 +352,7 @@ module.exports = async function handler(req, res) {
             "UPDATE submissions SET name = ?, description = ?, detailed_description = ?, tags = ?, link = ?, streetview = ?, status = 'approved', reviewed_at = ?, edited_at = ?, is_hidden = 0, first_approved_at = COALESCE(first_approved_at, ?) WHERE id = ?",
             [name.trim(), (description || '').trim(), detailDesc, tagsStr, (link || '').trim(), JSON.stringify(sv), editNow, editNow, editNow, id]
           );
+          await ensureCountryActive(draftCountry || 'south-africa', tursoFetch);
         }
 
         return res.status(200).json({ success: true, streetview: sv });
@@ -365,6 +370,7 @@ module.exports = async function handler(req, res) {
       const now = new Date().toISOString();
 
       // If approving a draft row (has edit_target_id), copy data to original + delete draft
+      var approvedCountryId = null;
       if (status === 'approved') {
         var draftResult = await tursoFetch(
           "SELECT edit_target_id, name, description, tags, geojson, streetview, link, country_id, detailed_description, source_type, source_url FROM submissions WHERE id = ?",
@@ -375,6 +381,7 @@ module.exports = async function handler(req, res) {
           return res.status(404).json({ error: 'Submission not found' });
         }
         var editTargetId = drow[0] ? drow[0].value : null;
+        approvedCountryId = drow[7] ? drow[7].value : 'south-africa';
 
         if (editTargetId) {
           // Copy draft data to original row
@@ -384,7 +391,7 @@ module.exports = async function handler(req, res) {
           var newGeojson = drow[4].value;
           var newStreetview = drow[5].value;
           var newLink = drow[6].value;
-          var newCountry = drow[7] ? drow[7].value : 'south-africa';
+          var newCountry = approvedCountryId;
           var newDetailDesc = drow[8] ? drow[8].value : '';
           var newSourceType = (drow[9] && drow[9].value) || '';
           var newSourceUrl = (drow[10] && drow[10].value) || '';
@@ -397,6 +404,7 @@ module.exports = async function handler(req, res) {
 
           // Delete the draft row
           await tursoFetch("DELETE FROM submissions WHERE id = ?", [id]);
+          await ensureCountryActive(newCountry, tursoFetch);
 
           return res.status(200).json({ success: true, merged: true });
         }
@@ -414,6 +422,9 @@ module.exports = async function handler(req, res) {
       statusSql += ' WHERE id = ?';
       statusArgs.push(id);
       await tursoFetch(statusSql, statusArgs);
+      if (status === 'approved' && approvedCountryId) {
+        await ensureCountryActive(approvedCountryId, tursoFetch);
+      }
       // Store reject reason if provided
       if (status === 'rejected' && req.body.reason && String(req.body.reason).trim()) {
         await tursoFetch("UPDATE submissions SET reject_reason = ? WHERE id = ?", [String(req.body.reason).trim(), id]);

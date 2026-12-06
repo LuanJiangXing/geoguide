@@ -288,15 +288,13 @@ async function newPage(browser, counter, opts) {
     await page.locator('#review-list .review-item').count());
 
   // ── every module has a Reload that really refetches ───────────────────────
-  // countries is 2: it invalidates countries + both proposals keys, and the reload refetches
-  // countries itself and its proposals table (same URL, so the counter sees 2).
   const reloads = [
     ['users-reload-btn', '/api/users', 'users', 1],
     ['audit-reload-btn', '/api/users?type=audit_logs', 'audit', 1],
     ['notes-reload-btn', '/api/review?status=pending', 'notes', 1],
     ['analytics-reload-btn', '/api/pageview?action=stats', 'analytics', 1],
     ['tags-reload-btn', '/api/tags', 'tags', 1],
-    ['countries-reload-btn', '/api/countries', 'countries', 2],
+    ['countries-reload-btn', '/api/countries', 'countries', 1],
   ];
   for (const [btnId, key, mod, expected] of reloads) {
     await page.click(`#primary-tabs .review-tab[data-module="${mod}"]`);

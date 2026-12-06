@@ -2,6 +2,24 @@ const { tursoFetch, ensureSchema, getSessionUser, checkCsrf, uuid, getCookie, sh
 
 var _adminAuthTableReady = false;
 
+function sanitizeReturnPath(p) {
+  if (typeof p !== 'string') return '';
+  var s = p.trim();
+  if (!s || s.length > 500) return '';
+  if (s.charAt(0) !== '/' || s.indexOf('//') === 0 || s.indexOf('\\') !== -1 || /[\r\n]/.test(s)) return '';
+  return s;
+}
+
+function readReturnCookie(cookieHeader, name) {
+  var raw = getCookie(cookieHeader, name);
+  if (!raw) return '';
+  try {
+    return sanitizeReturnPath(decodeURIComponent(raw));
+  } catch (_) {
+    return '';
+  }
+}
+
 module.exports = async function handler(req, res) {
   try {
     var action = req.query && req.query.action;
@@ -19,9 +37,24 @@ module.exports = async function handler(req, res) {
         + '&scope=identify'
         + '&state=' + encodeURIComponent(state);
 
-      // Store state in a short-lived cookie for CSRF verification on callback
-      res.setHeader('Set-Cookie', 'geoguide_oauth_state=' + state
-        + '; HttpOnly; Secure; SameSite=Lax; Path=/api/auth; Max-Age=600');
+      var returnTo = sanitizeReturnPath(req.query && req.query.return_to);
+      var cancelTo = sanitizeReturnPath(req.query && req.query.cancel_to);
+
+      // Store state & optional safe return paths in short-lived cookies for callback
+      var loginCookies = [
+        'geoguide_oauth_state=' + state + '; HttpOnly; Secure; SameSite=Lax; Path=/api/auth; Max-Age=600'
+      ];
+      if (returnTo) {
+        loginCookies.push('geoguide_oauth_return=' + encodeURIComponent(returnTo) + '; HttpOnly; Secure; SameSite=Lax; Path=/api/auth; Max-Age=600');
+      } else {
+        loginCookies.push('geoguide_oauth_return=deleted; HttpOnly; Secure; SameSite=Lax; Path=/api/auth; Max-Age=0');
+      }
+      if (cancelTo) {
+        loginCookies.push('geoguide_oauth_cancel=' + encodeURIComponent(cancelTo) + '; HttpOnly; Secure; SameSite=Lax; Path=/api/auth; Max-Age=600');
+      } else {
+        loginCookies.push('geoguide_oauth_cancel=deleted; HttpOnly; Secure; SameSite=Lax; Path=/api/auth; Max-Age=0');
+      }
+      res.setHeader('Set-Cookie', loginCookies);
       res.setHeader('Location', discordAuthUrl);
       return res.status(302).end();
     }
@@ -30,15 +63,33 @@ module.exports = async function handler(req, res) {
     if (method === 'GET' && action === 'callback') {
       var code = (req.query && req.query.code) || '';
       var stateParam = (req.query && req.query.state) || '';
+      var oauthError = (req.query && req.query.error) || '';
+      var cookieHeader = req.headers && req.headers.cookie;
+      var returnToPath = readReturnCookie(cookieHeader, 'geoguide_oauth_return') || '/';
+      var cancelToPath = readReturnCookie(cookieHeader, 'geoguide_oauth_cancel') || '/';
+      var clearOauthCookies = [
+        'geoguide_oauth_state=deleted; HttpOnly; Secure; SameSite=Lax; Path=/api/auth; Max-Age=0',
+        'geoguide_oauth_return=deleted; HttpOnly; Secure; SameSite=Lax; Path=/api/auth; Max-Age=0',
+        'geoguide_oauth_cancel=deleted; HttpOnly; Secure; SameSite=Lax; Path=/api/auth; Max-Age=0'
+      ];
+
+      // User clicked "Cancel" on Discord OAuth screen (Discord returns ?error=access_denied without code)
+      if (oauthError) {
+        res.setHeader('Set-Cookie', clearOauthCookies);
+        res.setHeader('Location', cancelToPath);
+        return res.status(302).end();
+      }
 
       // Verify state against cookie to prevent CSRF
-      var storedState = getCookie(req.headers.cookie, 'geoguide_oauth_state');
+      var storedState = getCookie(cookieHeader, 'geoguide_oauth_state');
       if (!storedState || storedState !== stateParam) {
         return res.status(400).json({ error: 'Invalid state parameter' });
       }
 
       if (!code) {
-        return res.status(400).json({ error: 'Missing code parameter' });
+        res.setHeader('Set-Cookie', clearOauthCookies);
+        res.setHeader('Location', cancelToPath);
+        return res.status(302).end();
       }
 
       // Exchange code for token
@@ -135,25 +186,26 @@ module.exports = async function handler(req, res) {
 
       // CSRF token for double-submit cookie pattern
       var csrfToken = uuid();
-      // Set session cookie + csrf cookie + clear state cookie, then redirect home
+      // Set session cookie + csrf cookie + clear oauth temp cookies, then redirect to returnToPath
       var cookies = [
         'geoguide_sid=' + sessionId + '; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=2592000',
-        'geoguide_csrf=' + csrfToken + '; Secure; SameSite=Lax; Path=/; Max-Age=2592000',
-        'geoguide_oauth_state=deleted; HttpOnly; Secure; SameSite=Lax; Path=/api/auth; Max-Age=0'
-      ];
+        'geoguide_csrf=' + csrfToken + '; Secure; SameSite=Lax; Path=/; Max-Age=2592000'
+      ].concat(clearOauthCookies);
       res.setHeader('Set-Cookie', cookies);
-      res.setHeader('Location', '/');
+      res.setHeader('Location', returnToPath);
       return res.status(302).end();
     }
 
     // GET /api/auth?action=me
     if (method === 'GET' && action === 'me') {
       var meUser = await getSessionUser(req);
-      // Ensure CSRF cookie exists for existing sessions (backfill)
+      // Ensure CSRF cookie matches session state (backfill for active sessions, clear stale cookie for guests)
       var existingCsrf = getCookie(req.headers.cookie, 'geoguide_csrf');
       if (meUser && !existingCsrf) {
         var newCsrf = uuid();
         res.setHeader('Set-Cookie', 'geoguide_csrf=' + newCsrf + '; Secure; SameSite=Lax; Path=/; Max-Age=2592000');
+      } else if (!meUser && existingCsrf) {
+        res.setHeader('Set-Cookie', 'geoguide_csrf=deleted; Secure; SameSite=Lax; Path=/; Max-Age=0');
       }
       return res.status(200).json({ user: meUser });
     }
@@ -173,14 +225,10 @@ module.exports = async function handler(req, res) {
           } catch(e) { /* session may not exist */ }
         }
 
-        var clearCookie = 'geoguide_sid=deleted'
-          + '; HttpOnly'
-          + '; Secure'
-          + '; SameSite=Lax'
-          + '; Path=/'
-          + '; Max-Age=0';
-
-        res.setHeader('Set-Cookie', clearCookie);
+        res.setHeader('Set-Cookie', [
+          'geoguide_sid=deleted; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0',
+          'geoguide_csrf=deleted; Secure; SameSite=Lax; Path=/; Max-Age=0'
+        ]);
         return res.status(200).json({ ok: true });
       }
 

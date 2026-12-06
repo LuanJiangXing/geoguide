@@ -63,6 +63,13 @@ const OVERRIDES = {
   'tuvalu':        { sw: [-10.8, 176.1], ne: [-5.6, 179.9] }
 };
 
+/** 站内统一领土显示名与旗帜规则（与 utils.js GEOGUIDE_TERRITORY_LABELS 保持一致）。 */
+const TERRITORY_OVERRIDES = {
+  'hong-kong': { name: 'Hong Kong SAR' },
+  'macau':     { name: 'Macau SAR' },
+  'taiwan':    { name: 'Chinese Taipei', noFlag: true }
+};
+
 /**
  * 上游 name.common 用了新名/全名，但大家仍按旧名或简称搜的情况。
  * 键是数据集里已有的 slug，值是额外接受的写法。
@@ -89,7 +96,10 @@ const ALIASES = {
   'antigua-and-barbuda': 'antigua',
   'saint-vincent-and-the-grenadines': 'saint-vincent',
   'sao-tome-and-principe': 'sao-tome',
-  'papua-new-guinea': 'png'
+  'papua-new-guinea': 'png',
+  'taiwan': 'chinese-taipei',
+  'hong-kong': 'hongkong',
+  'macau': 'macao'
 };
 
 /** 不加进预填数据的条目。 */
@@ -295,6 +305,11 @@ async function getJSON(url) {
     }
     out[slug].sw = OVERRIDES[slug].sw.slice();
     out[slug].ne = OVERRIDES[slug].ne.slice();
+  });
+
+  Object.keys(TERRITORY_OVERRIDES).forEach(function(slug) {
+    if (!out[slug]) return;
+    Object.assign(out[slug], TERRITORY_OVERRIDES[slug]);
   });
 
   // 别名：指向已有条目，客户端建索引时一并注册

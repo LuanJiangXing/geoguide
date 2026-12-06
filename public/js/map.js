@@ -1350,9 +1350,7 @@ function updateCountryMetaEntry(regions, countryId) {
   var wrap = document.getElementById('country-meta-entry');
   if (!wrap) return;
   var btn = document.getElementById('country-meta-btn');
-  var empty = document.getElementById('country-meta-empty');
-  var textEl = document.getElementById('country-meta-empty-text');
-  var linkEl = document.getElementById('country-meta-empty-link');
+  var addBtn = document.getElementById('country-add-meta-btn');
 
   var list = countryMetaFor(regions, countryId);
   var has = list.length > 0;
@@ -1369,16 +1367,105 @@ function updateCountryMetaEntry(regions, countryId) {
       btn._countryMetaIds = [];
     }
   }
-  if (empty) empty.hidden = has;
-  if (!has) {
-    if (textEl) textEl.textContent = 'No country-wide meta yet';
-    if (linkEl) {
-      linkEl.textContent = 'Add Country Guide →';
-      // 带上国家预选与 scope=country，直接落到「整个国家」提交模式。
-      linkEl.href = '/submit?country=' + encodeURIComponent(countryId || '') + '&scope=country';
-    }
+  if (addBtn) {
+    var info = (window._countryMap && countryId && window._countryMap[countryId]) || null;
+    var label = (info && info.name) || (typeof countryNames !== 'undefined' && countryNames[countryId]) || '';
+    addBtn._countryId = countryId || '';
+    addBtn.title = label ? ('Add meta in ' + label) : 'Add meta';
+    addBtn.setAttribute('aria-label', addBtn.title);
   }
   wrap.hidden = false;
+}
+
+function openExploreAddMetaModal(countryId) {
+  if (!window.GeoUI || typeof window.GeoUI.modal !== 'function') {
+    window.location.href = '/submit' + (countryId ? '?country=' + encodeURIComponent(countryId) : '');
+    return;
+  }
+  var info = (window._countryMap && countryId && window._countryMap[countryId]) || null;
+  var name = (info && info.name) || (typeof countryNames !== 'undefined' && countryNames[countryId]) || 'this country';
+  var flag = (info && info.flag) || '';
+
+  function buildScopeChoices(ctx) {
+    var list = document.createElement('div');
+    list.className = 'scope-choice';
+    list.setAttribute('role', 'radiogroup');
+    list.setAttribute('aria-label', 'Submission scope');
+    var items = [
+      { scope: 'region', label: 'Specific area' },
+      { scope: 'country', label: 'Whole country/region' }
+    ];
+    items.forEach(function(item) {
+      var opt = document.createElement('label');
+      opt.className = 'scope-choice__opt';
+      opt.setAttribute('data-scope', item.scope);
+      var radio = document.createElement('input');
+      radio.type = 'radio';
+      radio.name = 'explore-add-meta-scope';
+      radio.value = item.scope;
+      var text = document.createElement('span');
+      text.textContent = item.label;
+      opt.appendChild(radio);
+      opt.appendChild(text);
+      radio.addEventListener('change', function() {
+        list.querySelectorAll('.scope-choice__opt').forEach(function(el) {
+          el.classList.toggle('is-selected', el === opt);
+        });
+        var qs = [];
+        if (countryId) qs.push('country=' + encodeURIComponent(countryId));
+        qs.push('scope=' + encodeURIComponent(item.scope));
+        var targetUrl = '/submit?' + qs.join('&');
+        if (!window._user) {
+          var loginHref = typeof window.buildLoginUrl === 'function'
+            ? window.buildLoginUrl(targetUrl)
+            : '/api/auth?action=login&return_to=' + encodeURIComponent(targetUrl);
+          ctx.update({
+            title: 'Sign in to continue',
+            titleAddon: buildCountryBadge,
+            beforeMessage: null,
+            message: 'Sign in to contribute metas.',
+            bodyContent: null,
+            actions: [
+              { id: 'login', label: 'Login with Discord', variant: 'primary', href: loginHref, autofocus: true }
+            ]
+          });
+          return;
+        }
+        ctx.close(item.scope);
+        window.location.href = targetUrl;
+      });
+      list.appendChild(opt);
+    });
+    return list;
+  }
+
+  function buildCountryBadge() {
+    if (!countryId) return null;
+    var chip = document.createElement('span');
+    chip.className = 'gg-dialog__country-chip';
+    if (flag) {
+      var img = document.createElement('img');
+      img.className = 'gg-dialog__country-flag';
+      img.src = 'https://flagcdn.com/w40/' + encodeURIComponent(flag) + '.png';
+      img.alt = '';
+      img.setAttribute('aria-hidden', 'true');
+      img.onerror = function() { this.style.display = 'none'; };
+      chip.appendChild(img);
+    }
+    var span = document.createElement('span');
+    span.textContent = name;
+    chip.appendChild(span);
+    return chip;
+  }
+
+  window.GeoUI.modal({
+    id: 'explore-add-meta-dialog',
+    className: 'empty-country-dialog',
+    title: 'Add Meta',
+    titleAddon: buildCountryBadge,
+    bodyContent: buildScopeChoices,
+    actions: []
+  });
 }
 
 /**
@@ -1412,15 +1499,22 @@ function openRegionById(id) {
 }
 window._openRegionById = openRegionById;
 
-// 星标点击
+// 星标与 "+ Add Meta" 点击
 (function bindCountryMetaClick() {
   var btn = document.getElementById('country-meta-btn');
-  if (!btn) return;
-  btn.addEventListener('click', function() {
-    var ids = btn._countryMetaIds || [];
-    if (!ids.length) return;
-    openRegionById(ids[0]);
-  });
+  if (btn) {
+    btn.addEventListener('click', function() {
+      var ids = btn._countryMetaIds || [];
+      if (!ids.length) return;
+      openRegionById(ids[0]);
+    });
+  }
+  var addBtn = document.getElementById('country-add-meta-btn');
+  if (addBtn) {
+    addBtn.addEventListener('click', function() {
+      openExploreAddMetaModal(addBtn._countryId || _activeRegion || '');
+    });
+  }
 })();
 
 // 搜索框展开时入口下移一行让位 —— **只在真的会被压住时才让**。

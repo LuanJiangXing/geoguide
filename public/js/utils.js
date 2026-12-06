@@ -85,6 +85,104 @@ if (typeof window !== 'undefined') {
     });
 })();
 
+// Shared lazy loader for the 235-country standard catalog (public/data/country-prefill.json).
+// Used by homepage empty-country prompts, /submit searchable country selector,
+// Shared canonical territory display labels & flag rules (single source of truth across
+// world-map.js, index.html, submit.html, my-submissions.html, and country-prefill.json).
+var GEOGUIDE_TERRITORY_LABELS = {
+  hk: { name: 'Hong Kong SAR', id: 'hongkong' },
+  mo: { name: 'Macau SAR',     id: 'macau' },
+  tw: { name: 'Chinese Taipei', id: 'taiwan', noFlag: true }
+};
+
+function _applyTerritoryOverride(entry) {
+  if (!entry) return entry;
+  var iso = (entry.flag || '').toLowerCase();
+  var ov = iso ? GEOGUIDE_TERRITORY_LABELS[iso] : null;
+  if (!ov) return entry;
+  entry.name = ov.name;
+  if (ov.noFlag) entry.noFlag = true;
+  return entry;
+}
+
+// /explore 404 CTAs, and pending-submission flag/name fallbacks.
+var _countryCatalogPromise = null;
+var _countryCatalogData = null;
+
+function _loadCountryCatalog() {
+  if (_countryCatalogData) return Promise.resolve(_countryCatalogData);
+  if (_countryCatalogPromise) return _countryCatalogPromise;
+  var src = (typeof window !== 'undefined' && window.__prefillCatalogPromise)
+    ? window.__prefillCatalogPromise
+    : fetch('/data/country-prefill.json').then(function(r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      });
+  _countryCatalogPromise = src
+    .then(function(data) {
+      _countryCatalogData = data || {};
+      // Softly backfill countryNames & apply canonical territory display labels
+      Object.keys(_countryCatalogData).forEach(function(id) {
+        if (id === '_aka') return;
+        var entry = _countryCatalogData[id];
+        if (!entry) return;
+        _applyTerritoryOverride(entry);
+        if (entry.name && !countryNames[id]) {
+          countryNames[id] = entry.name;
+        }
+      });
+      return _countryCatalogData;
+    })
+    .catch(function() {
+      _countryCatalogPromise = null;
+      return {};
+    });
+  return _countryCatalogPromise;
+}
+
+/**
+ * Resolve a slug, ISO-2 flag code, or display name against country-prefill.json.
+ * Returns { id, name, flag, sw, ne } or null.
+ */
+function _lookupCountryCatalog(query, catalog) {
+  var data = catalog || _countryCatalogData;
+  if (!data || !query) return null;
+  var raw = String(query).trim().toLowerCase();
+  if (!raw || raw === '_aka') return null;
+
+  var aka = data._aka || {};
+  var slug = raw.replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  var canonical = data[raw] ? raw
+    : (data[slug] ? slug
+    : (aka[raw] && data[aka[raw]] ? aka[raw]
+    : (aka[slug] && data[aka[slug]] ? aka[slug] : null)));
+
+  if (canonical) {
+    var hit = data[canonical];
+    return _applyTerritoryOverride({ id: canonical, name: hit.name, flag: hit.flag, noFlag: !!hit.noFlag, sw: hit.sw, ne: hit.ne });
+  }
+
+  // Fallback: match by ISO-2 flag code or exact lowercased display name
+  var keys = Object.keys(data);
+  for (var i = 0; i < keys.length; i++) {
+    var k = keys[i];
+    if (k === '_aka') continue;
+    var item = data[k];
+    if (!item) continue;
+    if ((item.flag && item.flag.toLowerCase() === raw) || (item.name && item.name.toLowerCase() === raw)) {
+      return _applyTerritoryOverride({ id: k, name: item.name, flag: item.flag, noFlag: !!item.noFlag, sw: item.sw, ne: item.ne });
+    }
+  }
+  return null;
+}
+
+if (typeof window !== 'undefined') {
+  window.GEOGUIDE_TERRITORY_LABELS = GEOGUIDE_TERRITORY_LABELS;
+  window._applyTerritoryOverride = _applyTerritoryOverride;
+  window._loadCountryCatalog = _loadCountryCatalog;
+  window._lookupCountryCatalog = _lookupCountryCatalog;
+}
+
 /**
  * Sort country IDs by sort_order then alphabetically.
  * @param {object} map — { id: { sort_order, ... } }
@@ -734,19 +832,26 @@ var SOURCE_RULES = {
   plonkit:  /^https:\/\/(www\.)?plonkit\.net\/\S+$/,
   rmrg:     /^https:\/\/(www\.)?rmrg\.me\/\S+$/,
   geohints: /^https:\/\/(www\.)?geohints\.com\/\S+$/,
-  other:    /^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+\/\S+$/i
+  bilibili: /^https:\/\/((www\.|m\.)?bilibili\.com\/(video|read|opus|list|medialist|bangumi)\/\S+|space\.bilibili\.com\/\d+(\/\S*)?|b23\.tv\/[A-Za-z0-9_-]+\S*)$/i,
+  youtube:  /^https:\/\/((www\.|m\.)?youtube\.com\/(watch\?\S*v=[A-Za-z0-9_-]+\S*|playlist\?\S*list=[A-Za-z0-9_-]+\S*|(shorts|live|embed|channel|c|user)\/\S+|@[A-Za-z0-9_.-]+\S*)|youtu\.be\/[A-Za-z0-9_-]+\S*)$/i,
+  google:   /^https:\/\/(docs\.google\.com\/(document|spreadsheets|presentation|forms|drawings)\/\S+|drive\.google\.com\/(file\/d\/|drive\/|open\?id=|uc\?)\S+)$/i,
+  discord:  /^https:\/\/(((ptb\.|canary\.|www\.)?discord(app)?\.com\/(channels\/\d+\/\d+(\/\d+)?|invite\/[A-Za-z0-9-]+))|discord\.gg\/[A-Za-z0-9-]+)\S*$/i,
+  other:    /^https:\/\/([a-z0-9-]+\.)+[a-z]{2,}\/\S+$/i
 };
 
 /**
  * Display metadata per source type. `icon` is null for the text-only badges.
  * The icons are self-hosted: the CSP img-src allow-list does not include
- * plonkit.net / rmrg.me, so hot-linking them would be blocked by the browser
- * (same reason the 👍 glyph lives in public/images/, see index.html).
+ * third-party icon hosts, so hot-linking them would be blocked by the browser.
  */
 var SOURCE_BADGES = {
   plonkit:  { label: 'Plonk It', icon: 'images/source-plonkit.webp' },
   rmrg:     { label: 'RMRG',     icon: 'images/source-rmrg.png' },
   geohints: { label: 'GeoHints', icon: null },
+  bilibili: { label: 'Bilibili', icon: 'images/source-bilibili.svg' },
+  youtube:  { label: 'YouTube',  icon: 'images/source-youtube.svg' },
+  google:   { label: 'Google',   icon: 'images/source-google.svg' },
+  discord:  { label: 'Discord',  icon: 'images/source-discord.svg' },
   other:    { label: 'Source',   icon: null }
 };
 
@@ -936,12 +1041,8 @@ var GeoUI = (function() {
   }
 
   function modal(options) {
-    var opts = options || {};
-    var dismissible = opts.dismissible !== false;
-    var variant = opts.variant || 'default';
-    var actions = Array.isArray(opts.actions) && opts.actions.length > 0
-      ? opts.actions
-      : [{ id: 'ok', label: 'OK', variant: 'primary', autofocus: true }];
+    var baseOpts = options || {};
+    var dismissible = baseOpts.dismissible !== false;
 
     return new Promise(function(resolve) {
       _uid += 1;
@@ -951,116 +1052,8 @@ var GeoUI = (function() {
       var resolvedValue = null;
 
       var dialog = document.createElement('dialog');
-      dialog.className = 'gg-dialog gg-dialog--' + variant;
-      if (opts.className) dialog.className += ' ' + opts.className;
+      if (baseOpts.id) dialog.id = baseOpts.id;
       dialog.setAttribute('closedby', dismissible ? 'any' : 'none');
-      if (opts.title) {
-        dialog.setAttribute('aria-labelledby', titleId);
-      } else {
-        dialog.setAttribute('aria-label', opts.ariaLabel || 'Dialog');
-      }
-      if (opts.message) {
-        dialog.setAttribute('aria-describedby', descId);
-      }
-
-      // Header
-      var header = document.createElement('div');
-      header.className = 'gg-dialog__header';
-
-      var titleRow = document.createElement('div');
-      titleRow.className = 'gg-dialog__title-row';
-
-      var iconKey = opts.icon || (variant === 'success' || variant === 'warning' || variant === 'danger' ? variant : '');
-      if (iconKey && ICON_PATHS[iconKey]) {
-        var iconSpan = document.createElement('span');
-        iconSpan.className = 'gg-dialog__icon gg-dialog__icon--' + iconKey;
-        iconSpan.setAttribute('aria-hidden', 'true');
-        iconSpan.innerHTML = geoguideIconSvg(ICON_PATHS[iconKey]);
-        titleRow.appendChild(iconSpan);
-      }
-
-      if (opts.title) {
-        var titleEl = document.createElement('h2');
-        titleEl.className = 'gg-dialog__title';
-        titleEl.id = titleId;
-        titleEl.textContent = opts.title;
-        titleRow.appendChild(titleEl);
-      }
-
-      header.appendChild(titleRow);
-
-      if (dismissible) {
-        var closeBtn = document.createElement('button');
-        closeBtn.type = 'button';
-        closeBtn.className = 'gg-dialog__close';
-        closeBtn.setAttribute('aria-label', 'Close dialog');
-        closeBtn.innerHTML = geoguideIconSvg('close');
-        closeBtn.addEventListener('click', function() {
-          finish(null);
-        });
-        header.appendChild(closeBtn);
-      }
-
-      dialog.appendChild(header);
-
-      // Body
-      var body = document.createElement('div');
-      body.className = 'gg-dialog__body';
-
-      if (opts.message) {
-        var msgEl = document.createElement('p');
-        msgEl.className = 'gg-dialog__message';
-        msgEl.id = descId;
-        msgEl.textContent = opts.message;
-        body.appendChild(msgEl);
-      }
-
-      if (Array.isArray(opts.summaryItems) && opts.summaryItems.length > 0) {
-        var dl = document.createElement('dl');
-        dl.className = 'gg-dialog__summary';
-        opts.summaryItems.forEach(function(item) {
-          if (!item || !item.value) return;
-          var row = document.createElement('div');
-          row.className = 'gg-dialog__summary-row';
-          var dt = document.createElement('dt');
-          dt.textContent = item.label || '';
-          var dd = document.createElement('dd');
-          dd.textContent = item.value;
-          row.appendChild(dt);
-          row.appendChild(dd);
-          dl.appendChild(row);
-        });
-        if (dl.childNodes.length > 0) body.appendChild(dl);
-      }
-
-      dialog.appendChild(body);
-
-      // Actions
-      var actionsEl = document.createElement('div');
-      actionsEl.className = 'gg-dialog__actions';
-      var autofocusTarget = null;
-
-      actions.forEach(function(act) {
-        var btnVariant = act.variant || 'ghost';
-        var el;
-        if (act.href) {
-          el = document.createElement('a');
-          el.href = act.href;
-        } else {
-          el = document.createElement('button');
-          el.type = 'button';
-        }
-        el.className = 'modal-btn modal-btn--' + btnVariant;
-        el.textContent = act.label || 'OK';
-        if (act.id) el.setAttribute('data-dialog-action', act.id);
-        if (act.autofocus) autofocusTarget = el;
-        el.addEventListener('click', function() {
-          finish(act.id !== undefined ? act.id : null);
-        });
-        actionsEl.appendChild(el);
-      });
-
-      dialog.appendChild(actionsEl);
 
       function finish(val) {
         if (settled) return;
@@ -1068,6 +1061,168 @@ var GeoUI = (function() {
         resolvedValue = val;
         if (dialog.open) dialog.close(val == null ? '' : String(val));
       }
+
+      var ctx = {
+        dialog: dialog,
+        close: finish,
+        update: function(nextOpts) {
+          var merged = Object.assign({}, baseOpts, nextOpts || {});
+          renderStep(merged, true);
+        }
+      };
+
+      function resolveNode(nodeOrFn) {
+        if (!nodeOrFn) return null;
+        return typeof nodeOrFn === 'function' ? nodeOrFn(ctx) : nodeOrFn;
+      }
+
+      function renderStep(opts, isUpdate) {
+        var variant = opts.variant || 'default';
+        var actions = Array.isArray(opts.actions)
+          ? opts.actions
+          : [{ id: 'ok', label: 'OK', variant: 'primary', autofocus: true }];
+
+        dialog.className = 'gg-dialog gg-dialog--' + variant;
+        if (opts.className) dialog.className += ' ' + opts.className;
+
+        if (opts.title) {
+          dialog.setAttribute('aria-labelledby', titleId);
+          dialog.removeAttribute('aria-label');
+        } else {
+          dialog.removeAttribute('aria-labelledby');
+          dialog.setAttribute('aria-label', opts.ariaLabel || 'Dialog');
+        }
+        if (opts.message) {
+          dialog.setAttribute('aria-describedby', descId);
+        } else {
+          dialog.removeAttribute('aria-describedby');
+        }
+
+        dialog.innerHTML = '';
+
+        // Header
+        var header = document.createElement('div');
+        header.className = 'gg-dialog__header';
+
+        var titleRow = document.createElement('div');
+        titleRow.className = 'gg-dialog__title-row';
+
+        var iconKey = opts.icon || (variant === 'success' || variant === 'warning' || variant === 'danger' ? variant : '');
+        if (iconKey && ICON_PATHS[iconKey]) {
+          var iconSpan = document.createElement('span');
+          iconSpan.className = 'gg-dialog__icon gg-dialog__icon--' + iconKey;
+          iconSpan.setAttribute('aria-hidden', 'true');
+          iconSpan.innerHTML = geoguideIconSvg(ICON_PATHS[iconKey]);
+          titleRow.appendChild(iconSpan);
+        }
+
+        if (opts.title) {
+          var titleEl = document.createElement('h2');
+          titleEl.className = 'gg-dialog__title';
+          titleEl.id = titleId;
+          titleEl.textContent = opts.title;
+          titleRow.appendChild(titleEl);
+        }
+
+        var titleAddonNode = resolveNode(opts.titleAddon);
+        if (titleAddonNode) titleRow.appendChild(titleAddonNode);
+
+        header.appendChild(titleRow);
+
+        if (dismissible) {
+          var closeBtn = document.createElement('button');
+          closeBtn.type = 'button';
+          closeBtn.className = 'gg-dialog__close';
+          closeBtn.setAttribute('aria-label', 'Close dialog');
+          closeBtn.innerHTML = geoguideIconSvg('close');
+          closeBtn.addEventListener('click', function() {
+            finish(null);
+          });
+          header.appendChild(closeBtn);
+        }
+
+        dialog.appendChild(header);
+
+        // Body
+        var body = document.createElement('div');
+        body.className = 'gg-dialog__body';
+
+        var beforeNode = resolveNode(opts.beforeMessage);
+        if (beforeNode) body.appendChild(beforeNode);
+
+        if (opts.message) {
+          var msgEl = document.createElement('p');
+          msgEl.className = 'gg-dialog__message';
+          msgEl.id = descId;
+          msgEl.textContent = opts.message;
+          body.appendChild(msgEl);
+        }
+
+        var extraNode = resolveNode(opts.bodyContent);
+        if (extraNode) body.appendChild(extraNode);
+
+        if (Array.isArray(opts.summaryItems) && opts.summaryItems.length > 0) {
+          var dl = document.createElement('dl');
+          dl.className = 'gg-dialog__summary';
+          opts.summaryItems.forEach(function(item) {
+            if (!item || !item.value) return;
+            var row = document.createElement('div');
+            row.className = 'gg-dialog__summary-row';
+            var dt = document.createElement('dt');
+            dt.textContent = item.label || '';
+            var dd = document.createElement('dd');
+            dd.textContent = item.value;
+            row.appendChild(dt);
+            row.appendChild(dd);
+            dl.appendChild(row);
+          });
+          if (dl.childNodes.length > 0) body.appendChild(dl);
+        }
+
+        dialog.appendChild(body);
+
+        // Actions (omit footer entirely when actions is explicitly empty)
+        var autofocusTarget = null;
+        if (actions.length > 0) {
+          var actionsEl = document.createElement('div');
+          actionsEl.className = 'gg-dialog__actions';
+
+          actions.forEach(function(act) {
+            var btnVariant = act.variant || 'ghost';
+            var el;
+            if (act.href) {
+              el = document.createElement('a');
+              el.href = act.href;
+            } else {
+              el = document.createElement('button');
+              el.type = 'button';
+            }
+            el.className = 'modal-btn modal-btn--' + btnVariant;
+            if (act.align === 'start') el.className += ' modal-btn--start';
+            if (act.className) el.className += ' ' + act.className;
+            el.textContent = act.label || 'OK';
+            if (act.id) el.setAttribute('data-dialog-action', act.id);
+            if (act.autofocus) autofocusTarget = el;
+            el.addEventListener('click', function(ev) {
+              if (typeof act.onClick === 'function') {
+                act.onClick(ctx, ev);
+                return;
+              }
+              finish(act.id !== undefined ? act.id : null);
+            });
+            actionsEl.appendChild(el);
+          });
+
+          dialog.appendChild(actionsEl);
+        }
+
+        if (isUpdate && autofocusTarget && typeof autofocusTarget.focus === 'function') {
+          autofocusTarget.focus();
+        }
+        return autofocusTarget;
+      }
+
+      var initialFocus = renderStep(baseOpts, false);
 
       dialog.addEventListener('cancel', function(e) {
         if (!dismissible) {
@@ -1104,8 +1259,8 @@ var GeoUI = (function() {
       } else {
         dialog.setAttribute('open', '');
       }
-      if (autofocusTarget && typeof autofocusTarget.focus === 'function') {
-        autofocusTarget.focus();
+      if (initialFocus && typeof initialFocus.focus === 'function') {
+        initialFocus.focus();
       }
     });
   }
@@ -1406,12 +1561,23 @@ var GeoUI = (function() {
       });
     }
 
+    var TOAST_CLOSE_SVG = '<svg class="gg-toast__close-svg" width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false">'
+      + '<g class="gg-toast__close-arcs" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">'
+      + '<path d="M12 2 A10 10 0 0 1 22 12"/>'
+      + '<path d="M12 22 A10 10 0 0 1 2 12"/>'
+      + '</g>'
+      + '<g class="gg-toast__close-x" stroke="currentColor" stroke-width="2" stroke-linecap="round">'
+      + '<line x1="15.5" y1="8.5" x2="8.5" y2="15.5"/>'
+      + '<line x1="8.5" y1="8.5" x2="15.5" y2="15.5"/>'
+      + '</g>'
+      + '</svg>';
+
     if (opts.closeButton || duration === 0) {
       var closeBtn = document.createElement('button');
       closeBtn.type = 'button';
       closeBtn.className = 'gg-toast__close';
       closeBtn.setAttribute('aria-label', 'Dismiss notification');
-      closeBtn.innerHTML = '&times;';
+      closeBtn.innerHTML = TOAST_CLOSE_SVG;
       closeBtn.addEventListener('click', function(e) {
         e.stopPropagation();
         dismissToastEl(el);
@@ -1439,13 +1605,25 @@ var GeoUI = (function() {
     return el;
   }
 
+  var TOAST_CLOSE_ICON_SVG = '<svg class="gg-toast__close-svg" width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false">'
+    + '<g class="gg-toast__close-arcs" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">'
+    + '<path d="M12 2 A10 10 0 0 1 22 12"/>'
+    + '<path d="M12 22 A10 10 0 0 1 2 12"/>'
+    + '</g>'
+    + '<g class="gg-toast__close-x" stroke="currentColor" stroke-width="2" stroke-linecap="round">'
+    + '<line x1="15.5" y1="8.5" x2="8.5" y2="15.5"/>'
+    + '<line x1="8.5" y1="8.5" x2="15.5" y2="15.5"/>'
+    + '</g>'
+    + '</svg>';
+
   return {
     modal: modal,
     confirm: confirm,
     alert: alert,
     prompt: prompt,
     toast: toast,
-    hideToast: hideToast
+    hideToast: hideToast,
+    toastCloseSvg: TOAST_CLOSE_ICON_SVG
   };
 })();
 

@@ -32,10 +32,25 @@ module.exports = async function handler(req, res) {
         isSuperAdmin = !!(superAdminDiscordId && actorDiscordId === superAdminDiscordId);
       }
 
-      var result = await tursoFetch(
-        "SELECT c.id, c.name, c.flag, c.bounds_sw, c.bounds_ne, c.active, c.sort_order, (SELECT COUNT(*) FROM submissions WHERE country_id = c.id AND status = 'approved' AND is_deleted = 0 AND is_hidden = 0) as region_count FROM countries c WHERE " + whereClause + " ORDER BY c.sort_order ASC",
-        []
-      );
+      // Automatically order countries by approved meta count (desc), then newest approved
+      // submission timestamp (desc), then alphabetical name (asc). Single grouped scan of
+      // approved submissions keeps both public and admin reads fast and always in sync.
+      var selectSql =
+        "SELECT c.id, c.name, c.flag, c.bounds_sw, c.bounds_ne, c.active, " +
+        "COALESCE(s.region_count, 0) AS region_count, " +
+        "COALESCE(s.latest_submission_at, '') AS latest_submission_at " +
+        "FROM countries c " +
+        "LEFT JOIN (" +
+        "  SELECT country_id, COUNT(*) AS region_count, " +
+        "         MAX(REPLACE(COALESCE(NULLIF(created_at, ''), reviewed_at, ''), ' ', 'T')) AS latest_submission_at " +
+        "  FROM submissions " +
+        "  WHERE status = 'approved' AND is_deleted = 0 AND is_hidden = 0 " +
+        "  GROUP BY country_id" +
+        ") s ON s.country_id = c.id " +
+        "WHERE " + whereClause + " " +
+        "ORDER BY region_count DESC, latest_submission_at DESC, c.name ASC";
+
+      var result = await tursoFetch(selectSql, []);
 
       // Auto-seed if table is empty (survives even if setup hasn't been run)
       if (result.rows.length === 0) {
@@ -47,13 +62,10 @@ module.exports = async function handler(req, res) {
           );
         }
         // Re-query after seeding
-        result = await tursoFetch(
-          "SELECT c.id, c.name, c.flag, c.bounds_sw, c.bounds_ne, c.active, c.sort_order, (SELECT COUNT(*) FROM submissions WHERE country_id = c.id AND status = 'approved' AND is_deleted = 0 AND is_hidden = 0) as region_count FROM countries c WHERE " + whereClause + " ORDER BY c.sort_order ASC",
-          []
-        );
+        result = await tursoFetch(selectSql, []);
       }
 
-      var countries = result.rows.map(function(row) {
+      var countries = result.rows.map(function(row, idx) {
         return {
           id: row[0].value,
           name: row[1].value,
@@ -61,40 +73,14 @@ module.exports = async function handler(req, res) {
           bounds_sw: JSON.parse(row[3].value),
           bounds_ne: JSON.parse(row[4].value),
           active: parseInt(row[5].value) === 1,
-          sort_order: parseInt(row[6].value) || 0,
-          region_count: parseInt(row[7].value) || 0
+          sort_order: idx,
+          region_count: parseInt(row[6].value) || 0
         };
       });
 
       var response = { countries: countries };
       if (isAdmin) {
         response.is_super_admin = isSuperAdmin;
-        // Include country/region proposals for the admin review table
-        var proposalStatus = (req.query.proposal_status === 'exists') ? 'exists' : 'pending';
-        try {
-          var proposalResult = await tursoFetch(
-            "SELECT cp.proposed_name, cp.proposal_type, COUNT(*) as votes, GROUP_CONCAT(COALESCE(u.display_name, u.username), ', ') as proposers, MAX(cp.created_at) as latest, SUM(CASE WHEN cp.meta_intent = 'provide' THEN 1 ELSE 0 END) as provide_count, SUM(CASE WHEN cp.meta_intent = 'learn' THEN 1 ELSE 0 END) as learn_count, SUM(CASE WHEN cp.meta_intent = 'unknown' THEN 1 ELSE 0 END) as unknown_count FROM country_proposals cp JOIN users u ON cp.user_id = u.id WHERE cp.status = ? GROUP BY cp.proposed_name, cp.proposal_type ORDER BY votes DESC, latest DESC",
-            [proposalStatus]
-          );
-          response.country_proposals = proposalResult.rows.map(function(row) {
-            var obj = {};
-            proposalResult.cols.forEach(function(c, i) {
-              var cell = row[i];
-              obj[c.name] = (cell && cell.value != null) ? cell.value : '';
-            });
-            return {
-              proposed_name: obj.proposed_name,
-              proposal_type: obj.proposal_type,
-              status: proposalStatus,
-              votes: parseInt(obj.votes) || 0,
-              proposers: obj.proposers || '',
-              latest: obj.latest,
-              provide_count: parseInt(obj.provide_count) || 0,
-              learn_count: parseInt(obj.learn_count) || 0,
-              unknown_count: parseInt(obj.unknown_count) || 0
-            };
-          });
-        } catch(e) { response.country_proposals = []; }
       }
 
       // Countries change rarely — let Vercel's CDN cache the public GET response.
@@ -164,37 +150,6 @@ module.exports = async function handler(req, res) {
 
     if (req.method === 'PATCH') {
       if (!checkCsrf(req)) return res.status(403).json({ error: 'Invalid CSRF token' });
-
-      // Batch reorder: { action: 'reorder', order: ['id1', 'id2', ...] }
-      if (req.body && req.body.action === 'reorder') {
-        if (await checkRateLimit('country_edits', 'user_id', adminUser.id, 'created_at', 20, 1, true)) return res.status(429).json({ error: 'Too many country edits. Slow down.' });
-        var order = req.body.order;
-        if (!Array.isArray(order) || order.length === 0) {
-          return res.status(400).json({ error: 'Missing order array' });
-        }
-        if (order.length > 50) {
-          return res.status(400).json({ error: 'Too many countries' });
-        }
-        var stmts = order.map(function(id, idx) {
-          return { sql: "UPDATE countries SET sort_order = ? WHERE id = ?", args: [String(idx), id] };
-        });
-        await tursoBatch(stmts);
-        return res.status(200).json({ success: true });
-      }
-
-      // Mark a country/region proposal group as "already exists" (or restore to pending)
-      if (req.body && req.body.action === 'proposal_set_status') {
-        if (await checkRateLimit('country_edits', 'user_id', adminUser.id, 'created_at', 20, 1, true)) return res.status(429).json({ error: 'Too many country edits. Slow down.' });
-        var pName = (req.body.proposed_name || '').trim();
-        var pType = req.body.proposal_type;
-        var pStatus = req.body.status;
-        if (!pName) return res.status(400).json({ error: 'Missing proposed_name' });
-        if (pType !== 'country' && pType !== 'region') return res.status(400).json({ error: 'Invalid proposal_type' });
-        if (pStatus !== 'exists' && pStatus !== 'pending') return res.status(400).json({ error: 'Invalid status' });
-        await tursoFetch("UPDATE country_proposals SET status = ? WHERE proposed_name = ? AND proposal_type = ?", [pStatus, pName, pType]);
-        return res.status(200).json({ success: true });
-      }
-
       if (await checkRateLimit('country_edits', 'user_id', adminUser.id, 'created_at', 20, 1, true)) return res.status(429).json({ error: 'Too many country edits. Slow down.' });
 
       var patchId = (req.body.id || '').trim();

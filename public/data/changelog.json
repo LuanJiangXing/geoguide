@@ -1,4 +1,6 @@
 [
+  { "date": "2026-12-04", "summary": "direct submissions for any country, redesigned submit page, auto-detected sources" },
+  { "date": "2026-11-30", "summary": "faster street view loading, accurate historical panoramas" },
   { "date": "2026-11-19", "summary": "faster page loading, smooth panel animations, refined explore filters" },
   { "date": "2026-11-18", "summary": "post-submission confirmation popup, unified alerts & notifications, dark mode polish" },
   { "date": "2026-11-10", "summary": "contributor titles & avatar decorations, achievement celebrations, 25-star homepage constellation" },

@@ -1,13 +1,7 @@
 const { tursoFetch, ensureSchema, getSessionUser, checkCsrf, checkRateLimit, uuid, resolveStreetview, normalizeStreetview, normalizeLink } = require('./_lib/turso.js');
 const { insertProposedTagAuto } = require('./_lib/tagMerge.js');
 const { normalizeSource } = require('./_lib/source.js');
-
-// Validate country_id against live countries table (not hardcoded —
-// new countries are added via admin review /api/countries).
-async function isValidCountry(countryId) {
-  var result = await tursoFetch("SELECT id FROM countries WHERE id = ? AND active = 1", [countryId]);
-  return result.rows.length > 0;
-}
+const { resolveCountryId, ensureCountryActive } = require('./_lib/country-catalog.js');
 
 // Insert proposed tags for a submission (shared between POST and PATCH).
 // When `autoApprove` is true (trusted/admin users whose submissions bypass
@@ -256,8 +250,13 @@ module.exports = async function handler(req, res) {
       var srcPair = normalizeSource(source_type, source_url);
       if (tags && Array.isArray(tags) && tags.length > 10) return res.status(400).json({ error: 'Too many tags (max 10)' });
       if (geojson && JSON.stringify(geojson).length > 100000) return res.status(400).json({ error: 'GeoJSON too large' });
-      if (country_id && country_id.length > 40) return res.status(400).json({ error: 'Country too long' });
-      if (country_id && !(await isValidCountry(country_id))) return res.status(400).json({ error: 'Invalid country' });
+      if (country_id && country_id.length > 60) return res.status(400).json({ error: 'Country too long' });
+      var resolvedCountry = null;
+      if (country_id) {
+        resolvedCountry = await resolveCountryId(country_id, tursoFetch);
+        if (!resolvedCountry.valid) return res.status(400).json({ error: 'Invalid country' });
+        country_id = resolvedCountry.id;
+      }
 
       // Normalize to arrays
       var streetviewArr = normalizeStreetview(streetview);
@@ -317,6 +316,7 @@ module.exports = async function handler(req, res) {
           "UPDATE submissions SET name = ?, description = ?, detailed_description = ?, tags = ?, geojson = ?, streetview = ?, link = ?, country_id = ?, source_type = ?, source_url = ?, status = 'approved', reviewed_at = ?, is_hidden = 0, first_approved_at = COALESCE(first_approved_at, ?) WHERE id = ?",
           [name, description, detailDesc, expandedTags, geojson, JSON.stringify(resolvedStreetviews), JSON.stringify(linkArr), country_id || 'south-africa', srcPair.source_type, srcPair.source_url, now, now, editTargetId]
         );
+        await ensureCountryActive(country_id || 'south-africa', tursoFetch);
         // Save proposed tags (attached to the original submission) before returning
         await insertProposedTags(req.body.proposed_tags, user.id, editTargetId, isTrusted);
         return res.status(201).json({ success: true, id: editTargetId, merged: true });
@@ -329,6 +329,7 @@ module.exports = async function handler(req, res) {
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'approved', ?, ?, ?, ?, ?, ?, ?)`,
           [id, name, description, detailDesc, expandedTags, geojson, JSON.stringify(resolvedStreetviews), JSON.stringify(linkArr), country_id || 'south-africa', user.id, now, editTargetId, now, srcPair.source_type, srcPair.source_url, now, rowScope]
         );
+        await ensureCountryActive(country_id || 'south-africa', tursoFetch);
       } else {
         await tursoFetch(
           `INSERT INTO submissions (id, name, description, detailed_description, tags, geojson, streetview, link, country_id, user_id, status, created_at, edit_target_id, source_type, source_url, scope)
@@ -487,11 +488,14 @@ module.exports = async function handler(req, res) {
         setClauses.push('link = ?');
         args.push(JSON.stringify(linkArr));
       }
+      var normalizedPatchCountry = null;
       if (country_id !== undefined) {
-        if (country_id.length > 40) return res.status(400).json({ error: 'Country too long' });
-        if (!(await isValidCountry(country_id))) return res.status(400).json({ error: 'Invalid country' });
+        if (country_id.length > 60) return res.status(400).json({ error: 'Country too long' });
+        var patchResolved = await resolveCountryId(country_id, tursoFetch);
+        if (!patchResolved.valid) return res.status(400).json({ error: 'Invalid country' });
+        normalizedPatchCountry = patchResolved.id;
         setClauses.push('country_id = ?');
-        args.push(country_id);
+        args.push(normalizedPatchCountry);
       }
 
       // Trusted users: always stay approved. Regular users: rejected → pending reset.
@@ -503,6 +507,9 @@ module.exports = async function handler(req, res) {
         // resubmit 路径之一：自改后保持 approved。首次通过时间若已存在则不动。
         setClauses.push('first_approved_at = COALESCE(first_approved_at, ?)');
         args.push(patchNow);
+        if (normalizedPatchCountry) {
+          await ensureCountryActive(normalizedPatchCountry, tursoFetch);
+        }
         // Approved items are always visible, so un-hide on trusted self-approval.
         setClauses.push('is_hidden = 0');
       } else if (existingStatus === 'rejected') {

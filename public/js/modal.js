@@ -44,7 +44,9 @@ function _showTranslateToast(msg, clickable) {
       id: 'translate-toast',
       position: 'top',
       duration: 4000,
-      onClick: clickable ? function() { window.location.href = '/api/auth?action=login'; } : null
+      onClick: clickable ? function() {
+        window.location.href = typeof window.buildLoginUrl === 'function' ? window.buildLoginUrl() : '/api/auth?action=login';
+      } : null
     });
     return;
   }
@@ -58,7 +60,9 @@ function _showTranslateToast(msg, clickable) {
     toast.style.pointerEvents = 'auto';
     toast.style.cursor = 'pointer';
     toast.style.textDecoration = 'underline';
-    toast.addEventListener('click', function() { window.location.href = '/api/auth?action=login'; });
+    toast.addEventListener('click', function() {
+      window.location.href = typeof window.buildLoginUrl === 'function' ? window.buildLoginUrl() : '/api/auth?action=login';
+    });
   }
   document.body.appendChild(toast);
   requestAnimationFrame(function() { toast.classList.add('is-visible'); });
@@ -269,14 +273,18 @@ function showLoginToast(text) {
       id: 'login-toast',
       type: 'success',
       duration: 4000,
-      onClick: function() { window.location.href = '/api/auth?action=login'; }
+      onClick: function() {
+        window.location.href = typeof window.buildLoginUrl === 'function' ? window.buildLoginUrl() : '/api/auth?action=login';
+      }
     });
     return;
   }
   var t = document.createElement('div');
   t.style.cssText = 'position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#2d5a3d;color:#fff;padding:10px 20px;border-radius:8px;font-size:14px;z-index:10001;cursor:pointer;text-decoration:underline;white-space:nowrap;';
   t.textContent = text;
-  t.addEventListener('click', function() { window.location.href = '/api/auth?action=login'; });
+  t.addEventListener('click', function() {
+    window.location.href = typeof window.buildLoginUrl === 'function' ? window.buildLoginUrl() : '/api/auth?action=login';
+  });
   document.body.appendChild(t);
   setTimeout(function() {
     t.style.opacity = '0';
@@ -291,7 +299,7 @@ function handleFavoriteClick(e) {
   // Guest (no reaction data yet → client auth cache): prompt login, never flip the star
   var authed = (_favBtn._authed != null) ? _favBtn._authed : !!window.__currentUser;
   if (!authed) {
-    showLoginToast('Login with Discord to save regions →');
+    showLoginToast('Sign in to save regions →');
     return;
   }
   var regionId = _favBtn._regionId;
@@ -322,7 +330,7 @@ function handleFavoriteClick(e) {
     .catch(function(err) {
       if (_favBtn && _favBtn._regionId !== regionId) return;
       setFavButton(wasOn);  // rollback on network error / expired session
-      if (err && err.code === 401) showLoginToast('Login with Discord to save regions →');
+      if (err && err.code === 401) showLoginToast('Sign in to save regions →');
     })
     .then(function() { _favBusy = false; });
 }
@@ -445,7 +453,7 @@ window._renderReactionRow = function(container, regionId, data) {
           btn.classList.remove('is-animating');
           paintReactionBtn(btn, rt, count, false);
         }, 600);
-        showLoginToast('Login with Discord to rate regions →');
+        showLoginToast('Sign in to rate regions →');
         return;
       }
       var active = btn.classList.contains(reactionActiveClass(rt.key));
@@ -649,7 +657,7 @@ function renderCarousel(region) {
     dots.appendChild(dot);
   }
 
-  function showStreetview(index) {
+  function showStreetview(index, immediate) {
     modal._svIndex = index;
     var rawSv = streetviews[index];
     var link = links[index] || '';
@@ -721,7 +729,7 @@ function renderCarousel(region) {
           .catch(function() { /* network error or adblocker: ignore */ });
       }
 
-      _streetviewDebounce = setTimeout(function() {
+      function mountStreetViewIframe() {
         _streetviewDebounce = null;
         if (modal._renderGen !== renderGen) return;
 
@@ -733,7 +741,7 @@ function renderCarousel(region) {
           return;
         }
 
-        // If the metadata pre-check resolved as genuinely dead during debounce,
+        // If the metadata pre-check resolved as genuinely dead before mount,
         // use coordinates directly so the iframe never even loads the broken pano!
         var isDead = hasPano && hasCoords && _panoHealthCache.has(rawSv.pano) && _isDeadPanoStatus(_panoHealthCache.get(rawSv.pano));
         var effectiveSv = isDead ? Object.assign({}, rawSv, { pano: null }) : sv;
@@ -763,7 +771,13 @@ function renderCarousel(region) {
           if (showToken !== _svShowToken || modal._renderGen !== renderGen) return;
           if (hint) hint.hidden = true;
         }, 6000);
-      }, 500);
+      }
+
+      if (immediate) {
+        mountStreetViewIframe();
+      } else {
+        _streetviewDebounce = setTimeout(mountStreetViewIframe, 150);
+      }
     } else {
       // 无坐标无 pano — 显示占位符
       if (_streetviewDebounce) { clearTimeout(_streetviewDebounce); _streetviewDebounce = null; }
@@ -797,7 +811,7 @@ function renderCarousel(region) {
   // the first entry has no coordinates, hold it behind a loading state until
   // the link resolution below completes.
   if (!needsResolve[0]) {
-    showStreetview(0);
+    showStreetview(0, true);
   } else {
     pano.hidden = true;
     placeholder.hidden = true;
@@ -827,7 +841,7 @@ function renderCarousel(region) {
     // If the first entry was the one we held back for resolution, show it now
     // (or its placeholder if resolution failed).
     if (wasWaitingOnFirst && (modal._svIndex || 0) === 0) {
-      showStreetview(0);
+      showStreetview(0, true);
     }
   });
 }

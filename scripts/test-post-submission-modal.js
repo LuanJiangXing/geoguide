@@ -52,10 +52,10 @@ function runStaticChecks() {
   const htmlPages = ['index.html', 'explore.html', 'submit.html', 'review.html', 'my-submissions.html', 'profile.html'];
   for (const page of htmlPages) {
     const content = read('public/' + page);
-    assert(content.includes('css/style.css?v=195'), `${page} must reference css/style.css?v=195`);
-    assert(content.includes('js/utils.js?v=31'), `${page} must reference js/utils.js?v=31`);
+    assert(content.includes('css/style.css?v=213'), `${page} must reference css/style.css?v=213`);
+    assert(content.includes('js/utils.js?v=41'), `${page} must reference js/utils.js?v=41`);
   }
-  console.log('PASS: All 6 HTML pages reference style.css?v=195 and utils.js?v=31');
+  console.log('PASS: All 6 HTML pages reference style.css?v=213 and utils.js?v=41');
 }
 
 function startStaticServer() {

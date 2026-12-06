@@ -91,7 +91,7 @@ const COUNTRIES = JSON.stringify({
     await page.click('#primary-tabs .review-tab[data-module="countries"]');
     await page.waitForFunction(() => !document.getElementById('country-manager').hidden, null, { timeout: 10000 });
     await page.click('#add-country-btn');
-    await page.waitForFunction(() => document.getElementById('country-form-row').style.display !== 'none', null, { timeout: 5000 });
+    await page.waitForSelector('dialog.gg-dialog[open] #cf-id', { timeout: 5000 });
 
     const read = () => page.evaluate(() => {
       const v = (id) => document.getElementById(id).value;
@@ -102,7 +102,12 @@ const COUNTRIES = JSON.stringify({
         hint: h ? h.textContent : null
       };
     });
-    const reopen = async () => { await page.click('#cf-cancel-btn'); await page.click('#add-country-btn'); };
+    const reopen = async () => {
+      await page.click('dialog.gg-dialog[open] [data-dialog-action="cancel"]');
+      await page.waitForSelector('dialog.gg-dialog[open]', { state: 'detached', timeout: 5000 });
+      await page.click('#add-country-btn');
+      await page.waitForSelector('dialog.gg-dialog[open] #cf-id', { timeout: 5000 });
+    };
     const typeId = async (v) => { await page.fill('#cf-id', v); await page.waitForTimeout(600); };
 
     await typeId('china');
@@ -110,7 +115,7 @@ const COUNTRIES = JSON.stringify({
     ok(s.name === 'China', 'china → name 自动填成 China', { name: s.name });
     ok(s.flag === 'cn', 'china → flag 自动填成 cn', { flag: s.flag });
     ok(s.sw[0] === '20.26' && s.sw[1] === '73.61' && s.ne[0] === '53.56' && s.ne[1] === '134.75', 'china → swne 四格都填上', { sw: s.sw, ne: s.ne });
-    ok(/Prefilled/.test(s.hint), '有预填提示', { hint: s.hint });
+    ok(s.hint === 'Prefilled', '有极简预填提示 Prefilled', { hint: s.hint });
 
     // 上游 name.common 已改成 Türkiye，按旧名搜仍要命中
     await reopen(); await typeId('turkey');
@@ -148,12 +153,14 @@ const COUNTRIES = JSON.stringify({
     await reopen(); await typeId('hawaii');
     s = await read();
     ok(s.name === '' && s.flag === '', '查不到的国家不填任何值', { name: s.name, flag: s.flag });
-    ok(/No match/.test(s.hint), '查不到时明确提示', { hint: s.hint });
+    ok(s.hint === 'No match', '查不到时极简提示 No match', { hint: s.hint });
 
     // 编辑已有国家：ID 框禁用，预填不该改到既有数据
-    await page.click('#cf-cancel-btn');
+    await page.click('dialog.gg-dialog[open] [data-dialog-action="cancel"]');
+    await page.waitForSelector('dialog.gg-dialog[open]', { state: 'detached', timeout: 5000 });
     await page.click('#country-table-body tr[data-country-id="paraguay"] button.review-btn--undo');
-    await page.waitForTimeout(400);
+    await page.waitForSelector('dialog.gg-dialog[open] #cf-id', { timeout: 5000 });
+    await page.waitForTimeout(200);
     s = await read();
     ok(s.name === 'Paraguay' && s.flag === 'py' && s.sw[0] === '-27.6', '编辑态回填的是该国家自身的值', { name: s.name, flag: s.flag, sw: s.sw });
     ok((await page.evaluate(() => document.getElementById('cf-id').disabled)) === true, '编辑态 ID 框禁用（预填不会改到已有国家）');

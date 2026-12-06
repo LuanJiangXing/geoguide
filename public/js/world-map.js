@@ -18,9 +18,8 @@
   // 无独立条目时经 TERRITORY_PARENT 回退到 cn（仍表现为中国的一部分）。
   var FLAG_OVERRIDES = { 'us-hi': 'us' };
   var TERRITORY_PARENT = { 'hk': 'cn', 'tw': 'cn', 'mo': 'cn' };
-  // 领土显示名 + 跳转目标 id：显示名覆盖 DB 国家名（Hong Kong SAR/Macau SAR/Chinese Taipei）；
-  // id 只在对应 id 是国家记录时生效（否则回退该领土现有条目 id）。noFlag：台湾不显示旗帜。
-  var TERRITORY_LABELS = {
+  // 复用 utils.js 定义的领土显示名映射（Hong Kong SAR / Macau SAR / Chinese Taipei + noFlag）。
+  var TERRITORY_LABELS = (typeof window !== 'undefined' && window.GEOGUIDE_TERRITORY_LABELS) || {
     'hk': { name: 'Hong Kong SAR', id: 'hongkong' },
     'mo': { name: 'Macau SAR',     id: 'macau' },
     'tw': { name: 'Chinese Taipei', id: 'taiwan', noFlag: true }
@@ -152,7 +151,15 @@
           dot.setAttribute('aria-label', p.getAttribute('aria-label'));
         } else {
           var propose = p.getAttribute('data-propose');
-          if (propose) dot.setAttribute('data-propose', propose);
+          if (propose) {
+            dot.setAttribute('data-propose', propose);
+            if (p.hasAttribute('data-empty-iso')) dot.setAttribute('data-empty-iso', p.getAttribute('data-empty-iso'));
+            if (p.hasAttribute('data-empty-id')) dot.setAttribute('data-empty-id', p.getAttribute('data-empty-id'));
+            if (p.hasAttribute('data-no-flag')) dot.setAttribute('data-no-flag', p.getAttribute('data-no-flag'));
+            dot.setAttribute('tabindex', '0');
+            dot.setAttribute('role', 'button');
+            dot.setAttribute('aria-label', p.getAttribute('aria-label') || ('Contribute meta for ' + propose));
+          }
         }
         svg.appendChild(dot);
         count++;
@@ -215,8 +222,8 @@
           }
           p.setAttribute('data-flag', entry ? entry.flag : iso);   // flagcdn 接受小写 ISO-2 码
           p.setAttribute('data-regions', total);
-          if (entry) {
-            if (entry.region_count > 0) p.classList.add('has-regions');
+          if (entry && entry.region_count > 0) {
+            p.classList.add('has-regions');
             p.setAttribute('data-geo-id', entry.id);
             p.setAttribute('data-name', entry.name);
             p.setAttribute('tabindex', '0');
@@ -229,37 +236,58 @@
             }
             p.setAttribute('aria-label', 'View ' + p.getAttribute('data-name'));
           } else {
-            // 无任何条目：提议添加。领土按官方英文名提议（继承 cn 时不会走到这里）
+            // 无任何已过审条目（未建国或 0 meta）：灰色显示，点击引导直接贡献首条 meta
             var aria = p.getAttribute('aria-label') || '';
-            p.setAttribute('data-propose', aria);
-            p.setAttribute('data-name', label ? label.name : aria);
+            var emptyName = (label && label.name) || (entry && entry.name) || aria;
+            p.setAttribute('data-propose', emptyName);
+            p.setAttribute('data-name', emptyName);
+            p.setAttribute('data-empty-iso', entry ? entry.flag : iso);
+            if (entry && entry.id) p.setAttribute('data-empty-id', entry.id);
             if (label && label.noFlag) p.setAttribute('data-no-flag', '1');
+            p.setAttribute('tabindex', '0');
+            p.setAttribute('role', 'button');
+            p.setAttribute('aria-label', 'Contribute meta for ' + emptyName);
           }
         });
 
         // 小国圆点（bbox 过小难以点击）
         addSmallCountryDots(svg);
 
+        function activateMapCountry(el, viaKeyboard) {
+          var geoId = el.getAttribute('data-geo-id');
+          if (geoId) {
+            window.location.href = '/explore?country=' + encodeURIComponent(geoId);
+            return;
+          }
+          var name = el.getAttribute('data-propose');
+          if (name && typeof window.openEmptyCountryModal === 'function') {
+            if (!viaKeyboard && typeof el.blur === 'function') {
+              el.blur();
+              updateChinaHover(false);
+            }
+            window.openEmptyCountryModal({
+              name: name,
+              iso: el.getAttribute('data-empty-iso') || el.getAttribute('data-flag') || '',
+              id: el.getAttribute('data-empty-id') || '',
+              noFlag: el.getAttribute('data-no-flag') === '1'
+            });
+          } else if (name) {
+            window.location.href = '/submit';
+          }
+        }
+
         svg.addEventListener('click', function(e) {
           if (_didPan) { _didPan = false; return; }
           var el = e.target && e.target.closest ? e.target.closest('[data-geo-id], [data-propose]') : null;
           if (!el) return;
-          var geoId = el.getAttribute('data-geo-id');
-          if (geoId) {
-            window.location.href = '/explore?country=' + encodeURIComponent(geoId);
-          } else {
-            var name = el.getAttribute('data-propose');
-            if (name && typeof window.openProposalModal === 'function') {
-              window.openProposalModal(name);
-            }
-          }
+          activateMapCountry(el, false);
         });
         svg.addEventListener('keydown', function(e) {
           if (e.key !== 'Enter' && e.key !== ' ') return;
-          var el = e.target && e.target.closest ? e.target.closest('[data-geo-id]') : null;
+          var el = e.target && e.target.closest ? e.target.closest('[data-geo-id], [data-propose]') : null;
           if (!el) return;
           e.preventDefault();
-          window.location.href = '/explore?country=' + encodeURIComponent(el.getAttribute('data-geo-id'));
+          activateMapCountry(el, true);
         });
 
         // 悬浮卡片：国旗 + 国家名 + 区域数（跟随鼠标，不拦截点击）
@@ -312,10 +340,10 @@
           tipName.textContent = name;
           if (isEntry && regions > 0) {
             tipCount.textContent = regions + ' regions';
-          } else if (isEntry) {
-            tipCount.textContent = '0 regions';
+            tipCount.style.display = '';
           } else {
-            tipCount.textContent = 'Add your meta';
+            tipCount.textContent = '';
+            tipCount.style.display = 'none';
           }
           tip.hidden = false;
           positionTip(e);

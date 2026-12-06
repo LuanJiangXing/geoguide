@@ -6,7 +6,7 @@
   <title>Profile — GeoGuide</title>
   <link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PGNpcmNsZSBjeD0iMzIiIGN5PSIzMiIgcj0iMjgiIGZpbGw9IiM0QTdDNTkiIHN0cm9rZT0iIzNCNjA0NyIgc3Ryb2tlLXdpZHRoPSIyLjUiLz48ZWxsaXBzZSBjeD0iMzIiIGN5PSIzMiIgcng9IjEyIiByeT0iMjgiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzhEQkY5QSIgc3Ryb2tlLXdpZHRoPSIxLjgiIG9wYWNpdHk9IjAuNyIvPjxsaW5lIHgxPSI0IiB5MT0iMzIiIHgyPSI2MCIgeTI9IjMyIiBzdHJva2U9IiM4REJGOUEiIHN0cm9rZS13aWR0aD0iMS44IiBvcGFjaXR5PSIwLjciLz48cGF0aCBkPSJNMzIgMTZjLTYgMC0xMSA0LjUtMTEgMTAgMCA3LjUgMTEgMjIgMTEgMjJzMTEtMTQuNSAxMS0yMmMwLTUuNS01LTEwLTExLTEweiIgZmlsbD0iI0Y0RDM1RSIgc3Ryb2tlPSIjQzRBNTJBIiBzdHJva2Utd2lkdGg9IjEuOCIvPjxjaXJjbGUgY3g9IjMyIiBjeT0iMjYiIHI9IjQiIGZpbGw9IiNDNEE1MkEiLz48L3N2Zz4=">
   <script src="js/theme.js?v=3"></script>
-  <link rel="stylesheet" href="css/style.css?v=195" />
+  <link rel="stylesheet" href="css/style.css?v=213" />
   <!-- Preload profile + favorites in parallel so neither waits on the other -->
   <script>
     window.__profileData = fetch('/api/profile').then(function(r) {
@@ -184,13 +184,13 @@
   <!-- Login gate -->
   <div id="login-gate" style="display:none;text-align:center;padding:60px 20px;">
     <h2 style="font-family:var(--font-display);margin-bottom:12px;">Login Required</h2>
-    <p style="color:var(--ink-faded);margin-bottom:20px;">Please log in with Discord to view your profile.</p>
+    <p style="color:var(--ink-faded);margin-bottom:20px;">Please sign in to view your profile.</p>
     <a href="/api/auth?action=login" class="form-submit" style="text-decoration:none;display:inline-block;">Login with Discord</a>
   </div>
 
   <script src="js/decorations.js?v=2"></script>
-  <script src="js/auth.js?v=13"></script>
-  <script src="js/utils.js?v=31"></script>
+  <script src="js/auth.js?v=17"></script>
+  <script src="js/utils.js?v=41"></script>
   <script src="js/search-chip.js?v=2"></script>
   <script>
     // Build display name view: custom name → shown prominently with "a.k.a discord";

@@ -3,13 +3,14 @@
  *
  * Automated verification for:
  * 1. Unit & Contract Checks:
- *    - 20 locations/day quota logic & daily rollover
- *    - 5-minute active browsing timer & 24h dismissal
- *    - 100% English UI text
+ *    - 10 locations/day quota logic & daily rollover
+ *    - 2-minute active browsing timer & 24h dismissal
+ *    - Unified GeoUI.modal + .gg-toast__close + .modal-btn--primary (no duplicate dismiss buttons)
  *    - Logged-in user bypass
  * 2. Playwright E2E Interactive Tests:
- *    - Gating 21st location view and displaying English Gate Modal
- *    - Dismissible Soft Prompt Toast
+ *    - Gating 11th location view via native <dialog id="guest-quota-modal" class="gg-dialog">
+ *    - Dismissible Soft Prompt Toast (#guest-time-toast) with Compass Twin-Arc close button
+ *    - Computed CSS checks on .modal-btn--primary
  *    - Logged-in user bypass
  */
 'use strict';
@@ -41,21 +42,23 @@ const exploreHtml = fs.readFileSync(path.join(__dirname, '..', 'public', 'explor
 const indexHtml = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
 const styleCss = fs.readFileSync(path.join(__dirname, '..', 'public', 'css', 'style.css'), 'utf8');
 
-ok(guestGateJs.includes('DAILY_LIMIT = 20'), 'guest-gate.js sets DAILY_LIMIT to 20');
-ok(guestGateJs.includes('TIME_PROMPT_SECONDS = 300'), 'guest-gate.js sets TIME_PROMPT_SECONDS to 300 (5 minutes)');
+ok(guestGateJs.includes('DAILY_LIMIT = 10'), 'guest-gate.js sets DAILY_LIMIT to 10');
+ok(guestGateJs.includes('TIME_PROMPT_SECONDS = 120'), 'guest-gate.js sets TIME_PROMPT_SECONDS to 120 (2 minutes)');
 ok(modalJs.includes('checkGuestExploreLimit'), 'modal.js hooks checkGuestExploreLimit into openModal');
 ok(exploreHtml.includes('js/guest-gate.js'), 'explore.html loads js/guest-gate.js');
 ok(indexHtml.includes('js/guest-gate.js'), 'index.html loads js/guest-gate.js');
 ok(styleCss.includes('.guest-time-toast'), 'style.css styles .guest-time-toast');
-ok(styleCss.includes('.guest-quota-modal'), 'style.css styles .guest-quota-modal');
+ok(!styleCss.includes('.guest-quota-modal'), 'style.css removes bespoke .guest-quota-modal (reuses GeoUI.modal / .gg-dialog)');
+ok(guestGateJs.includes('window.GeoUI.modal('), 'guest-gate.js reuses window.GeoUI.modal for quota gate');
+ok(guestGateJs.includes('gg-toast__close'), 'guest-gate.js reuses .gg-toast__close Compass Twin-Arc button');
 
-// 1.1 English copy verification
+// 1.1 English copy & minimal-controls verification
 ok(guestGateJs.includes('Enjoying GeoGuide?'), 'Soft prompt has English title "Enjoying GeoGuide?"');
 ok(!guestGateJs.includes('🌟') && !guestGateJs.includes('🧭'), 'guest-gate.js contains NO emojis (clean typography and vector SVG)');
-ok(guestGateJs.includes('Daily Exploration Limit Reached'), 'Gate modal has English title "Daily Exploration Limit Reached"');
+ok(guestGateJs.includes('Daily Limit Reached'), 'Gate modal has concise English title "Daily Limit Reached"');
 ok(guestGateJs.includes('Login with Discord'), 'Contains English CTA "Login with Discord"');
-ok(guestGateJs.includes('Maybe Later'), 'Contains English secondary action "Maybe Later"');
-ok(guestGateJs.includes('Keep Browsing Map'), 'Contains English secondary action "Keep Browsing Map"');
+ok(guestGateJs.includes('Maybe Later'), 'Soft prompt includes "Maybe Later" (distinct 24h snooze from X close)');
+ok(!guestGateJs.includes('Keep Browsing Map'), 'Gate modal omits redundant "Keep Browsing Map" button beside close X');
 
 // -------------------------------------------------------------
 // 2. Unit Testing Logic in VM Sandbox
@@ -83,6 +86,8 @@ const mockSandbox = {
     body: { appendChild: () => {} }
   },
   localStorage: mockStorage,
+  location: { href: '' },
+  GeoUI: { modal: () => {}, toastCloseSvg: '<svg></svg>' },
   Date: Date,
   parseInt: parseInt,
   JSON: JSON,
@@ -98,29 +103,29 @@ vm.runInContext(guestGateJs, mockSandbox);
 const quota1 = mockSandbox.getGuestQuota();
 ok(quota1.count === 0, 'Initial guest quota is 0', quota1);
 
-// Opening regions 1 to 20 should all return true
-for (let i = 1; i <= 20; i++) {
+// Opening regions 1 to 10 should all return true
+for (let i = 1; i <= 10; i++) {
   const allowed = mockSandbox.checkGuestExploreLimit({ id: 'region-' + i });
   if (!allowed) {
-    ok(false, `Region ${i} was unexpectedly blocked before reaching 20 quota`);
+    ok(false, `Region ${i} was unexpectedly blocked before reaching 10 quota`);
     break;
   }
 }
-ok(mockSandbox.getGuestQuota().count === 20, 'Viewing 20 distinct regions reaches quota count 20');
+ok(mockSandbox.getGuestQuota().count === 10, 'Viewing 10 distinct regions reaches quota count 10');
 
-// Opening 21st new region must return false (gated)
-const gated = mockSandbox.checkGuestExploreLimit({ id: 'region-21' });
-ok(gated === false, '21st region view is gated (returns false)');
+// Opening 11th new region must return false (gated)
+const gated = mockSandbox.checkGuestExploreLimit({ id: 'region-11' });
+ok(gated === false, '11th region view is gated (returns false)');
 
 // Logged-in user bypasses gate
 mockSandbox.window._user = { id: 'u1', username: 'Member' };
-const userAllowed = mockSandbox.checkGuestExploreLimit({ id: 'region-22' });
-ok(userAllowed === true, 'Logged-in user bypasses explore limit even after 20 views');
+const userAllowed = mockSandbox.checkGuestExploreLimit({ id: 'region-12' });
+ok(userAllowed === true, 'Logged-in user bypasses explore limit even after 10 views');
 mockSandbox.window._user = null;
 
 // Test 2.2: Daily rollover resets quota
 const yesterday = '2026-01-01';
-mockStorage.setItem('geoguide_guest_quota', JSON.stringify({ date: yesterday, count: 20, viewed: ['r1'] }));
+mockStorage.setItem('geoguide_guest_quota', JSON.stringify({ date: yesterday, count: 10, viewed: ['r1'] }));
 const rolledOver = mockSandbox.getGuestQuota();
 ok(rolledOver.count === 0, 'Expired date in quota storage automatically rolls over to count 0', rolledOver);
 
@@ -204,69 +209,121 @@ async function runE2e() {
     await page.route('**/api/submissions**', r => r.fulfill({ body: JSON.stringify([MOCK_REGION]) }));
     await page.route('**/api/tags**', r => r.fulfill({ body: JSON.stringify({ categories: [] }) }));
 
-    // 3.1 Test Guest Limit Gate on 21st view
-    console.log('Testing Gate Modal when quota is exhausted (20/20)...');
+    // 3.1 Test Guest Limit Gate on 11th view
+    console.log('Testing Gate Modal when quota is exhausted (10/10)...');
     await page.goto(`http://localhost:${PORT}/explore.html?country=montenegro`, { waitUntil: 'domcontentloaded' });
 
-    // Seed localStorage with 20 viewed locations
+    // Seed localStorage with 10 viewed locations
     await page.evaluate(() => {
       const now = new Date();
       const today = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
       localStorage.setItem('geoguide_guest_quota', JSON.stringify({
         date: today,
-        count: 20,
-        viewed: Array.from({ length: 20 }, (_, i) => 'prior-region-' + i)
+        count: 10,
+        viewed: Array.from({ length: 10 }, (_, i) => 'prior-region-' + i)
       }));
     });
 
-    // Attempt to open a 21st location
+    // Attempt to open an 11th location
     const allowed = await page.evaluate((r) => {
       return window.checkGuestExploreLimit(r);
     }, MOCK_REGION);
 
-    ok(allowed === false, 'checkGuestExploreLimit returned false for 21st location view');
+    ok(allowed === false, 'checkGuestExploreLimit returned false for 11th location view');
 
-    // Verify Gate Modal is visible in DOM with English copy
-    await page.waitForSelector('#guest-quota-modal', { timeout: 3000 });
-    const modalTitle = await page.$eval('#guest-quota-title', el => el.textContent.trim());
-    ok(modalTitle === 'Daily Exploration Limit Reached', 'Gate modal displays correct English title', modalTitle);
+    // Verify Gate Modal is a unified native <dialog class="gg-dialog">
+    await page.waitForSelector('dialog#guest-quota-modal.gg-dialog[open]', { timeout: 3000 });
+    const quotaCheck = await page.evaluate(() => {
+      const dlg = document.getElementById('guest-quota-modal');
+      const title = dlg.querySelector('.gg-dialog__title')?.textContent.trim();
+      const msg = dlg.querySelector('.gg-dialog__message')?.textContent.trim();
+      const actions = Array.from(dlg.querySelectorAll('.gg-dialog__actions > *'));
+      const cta = actions[0];
+      const cs = cta ? getComputedStyle(cta) : null;
+      return {
+        tagName: dlg.tagName,
+        title,
+        msg,
+        actionCount: actions.length,
+        ctaText: cta?.textContent.trim(),
+        ctaHref: cta?.getAttribute('href'),
+        ctaBg: cs?.backgroundColor,
+        ctaMinHeight: cs ? parseFloat(cs.minHeight) : 0,
+        ctaRadius: cs?.borderRadius,
+        hasCloseBtn: !!dlg.querySelector('.gg-dialog__close')
+      };
+    });
+    ok(quotaCheck.tagName === 'DIALOG', 'Gate modal uses native <dialog>', quotaCheck.tagName);
+    ok(quotaCheck.title === 'Daily Limit Reached', 'Gate modal displays concise English title', quotaCheck.title);
+    ok(quotaCheck.msg.includes('10 locations today') && quotaCheck.msg.includes('Sign in for unlimited access'),
+      'Gate modal contains concise generic sign-in prompt', quotaCheck.msg);
+    ok(quotaCheck.actionCount === 1 && quotaCheck.ctaText === 'Login with Discord',
+      'Gate modal has single primary CTA "Login with Discord" (no duplicate dismiss button)', quotaCheck);
+    ok(quotaCheck.hasCloseBtn, 'Gate modal renders shared .gg-dialog__close button');
+    ok(quotaCheck.ctaBg !== 'rgba(0, 0, 0, 0)' && quotaCheck.ctaBg !== 'rgb(239, 239, 239)' && quotaCheck.ctaMinHeight >= 32 && quotaCheck.ctaRadius !== '0px',
+      'Gate modal primary CTA uses real styled .modal-btn--primary', quotaCheck);
 
-    const descText = await page.$eval('.guest-quota-modal__desc', el => el.textContent.trim());
-    ok(descText.includes('20 locations today') && descText.includes('Sign in with Discord'),
-      'Gate modal contains English explanation and Discord login prompt');
+    // Click top-right shared .gg-dialog__close
+    await page.click('#guest-quota-modal .gg-dialog__close');
+    await page.waitForFunction(() => !document.getElementById('guest-quota-modal'), { timeout: 2000 });
+    ok(true, 'Clicking shared .gg-dialog__close cleanly closes and removes Gate Modal');
 
-    const discordBtnText = await page.$eval('.guest-quota-modal__login-btn', el => el.textContent.trim());
-    ok(discordBtnText.includes('Login with Discord'), 'CTA button says "Login with Discord"', discordBtnText);
-
-    const closeBtnText = await page.$eval('.guest-quota-modal__close-btn', el => el.textContent.trim());
-    ok(closeBtnText === 'Keep Browsing Map', 'Secondary button says "Keep Browsing Map"', closeBtnText);
-
-    // Click "Keep Browsing Map"
-    await page.click('.guest-quota-modal__close-btn');
-    const modalStillPresent = await page.$('#guest-quota-modal');
-    ok(modalStillPresent === null, 'Clicking "Keep Browsing Map" smoothly closes the Gate Modal');
-
-    // 3.2 Test Soft Prompt Toast (5 minutes browsing duration)
-    console.log('Testing 5-minute Soft Prompt Toast...');
+    // 3.2 Test Soft Prompt Toast (2 minutes browsing duration)
+    console.log('Testing 2-minute Soft Prompt Toast...');
     await page.evaluate(() => {
       localStorage.removeItem('geoguide_guest_time_dismissed');
       window.showGuestTimePrompt();
     });
 
     await page.waitForSelector('#guest-time-toast', { timeout: 3000 });
-    const toastBadge = await page.$eval('.guest-time-toast__badge', el => el.textContent.trim());
-    ok(toastBadge === 'Enjoying GeoGuide?', 'Soft prompt toast contains clean English header without emoji', toastBadge);
+    const toastCheck = await page.evaluate(() => {
+      const toast = document.getElementById('guest-time-toast');
+      const badge = toast.querySelector('.guest-time-toast__badge')?.textContent.trim();
+      const closeBtn = toast.querySelector('.gg-toast__close');
+      const closeCs = closeBtn ? getComputedStyle(closeBtn) : null;
+      const bodyEl = toast.querySelector('.guest-time-toast__body');
+      const range = document.createRange();
+      range.selectNodeContents(bodyEl);
+      const bodyLines = range.getClientRects().length;
+      const laterBtn = toast.querySelector('.guest-time-toast__later-btn');
+      const cta = toast.querySelector('.modal-btn--primary');
+      const cs = cta ? getComputedStyle(cta) : null;
+      return {
+        badge,
+        hasCompassClose: !!(closeBtn && closeBtn.querySelector('.gg-toast__close-arcs')),
+        closeColor: closeCs?.color,
+        closeVisibleOnPaper: !!(closeCs && !/^rgba?\(255,\s*255,\s*255/.test(closeCs.color)),
+        bodyLines,
+        laterText: laterBtn?.textContent.trim(),
+        actionCount: toast.querySelectorAll('.guest-time-toast__actions > *').length,
+        ctaText: cta?.textContent.trim(),
+        ctaBg: cs?.backgroundColor,
+        ctaRadius: cs?.borderRadius
+      };
+    });
+    ok(toastCheck.badge === 'Enjoying GeoGuide?', 'Soft prompt toast contains clean English header without emoji', toastCheck.badge);
+    ok(toastCheck.hasCompassClose, 'Soft prompt toast reuses Compass Twin-Arc .gg-toast__close', toastCheck);
+    ok(toastCheck.closeVisibleOnPaper, 'Soft prompt close X uses dark/ink contrast on paper card (NOT invisible white)', toastCheck.closeColor);
+    ok(toastCheck.bodyLines === 1, 'Soft prompt body fits cleanly on 1 full line (no orphan 1-word second line)', toastCheck.bodyLines);
+    ok(toastCheck.actionCount === 2 && toastCheck.laterText === 'Maybe Later' && toastCheck.ctaText === 'Login with Discord',
+      'Soft prompt toast shows Maybe Later (.modal-btn--ghost) and Login with Discord (.modal-btn--primary)', toastCheck);
+    ok(toastCheck.ctaBg !== 'rgba(0, 0, 0, 0)' && toastCheck.ctaRadius !== '0px',
+      'Soft prompt toast CTA uses real styled .modal-btn--primary', toastCheck);
 
-    const laterBtn = await page.$eval('.guest-time-toast__later-btn', el => el.textContent.trim());
-    ok(laterBtn === 'Maybe Later', 'Secondary toast button says "Maybe Later"', laterBtn);
+    // Clicking X closes ONLY the current toast (does NOT set 24h dismissal)
+    await page.click('#guest-time-toast .gg-toast__close');
+    ok((await page.$('#guest-time-toast')) === null, 'Clicking X closes the current toast');
+    const dismissedAfterX = await page.evaluate(() => localStorage.getItem('geoguide_guest_time_dismissed'));
+    ok(dismissedAfterX === null, 'Clicking X does NOT write 24h dismissal (distinct from Maybe Later)', dismissedAfterX);
 
-    // Click "Maybe Later"
-    await page.click('.guest-time-toast__later-btn');
-    const toastStillPresent = await page.$('#guest-time-toast');
-    ok(toastStillPresent === null, 'Clicking "Maybe Later" dismisses the toast');
+    // Re-open and click "Maybe Later" -> closes AND sets 24h dismissal
+    await page.evaluate(() => window.showGuestTimePrompt());
+    await page.waitForSelector('#guest-time-toast', { timeout: 3000 });
+    await page.click('#guest-time-toast .guest-time-toast__later-btn');
+    ok((await page.$('#guest-time-toast')) === null, 'Clicking "Maybe Later" closes the toast');
 
     const dismissedStored = await page.evaluate(() => localStorage.getItem('geoguide_guest_time_dismissed'));
-    ok(dismissedStored !== null, 'Dismissal timestamp successfully recorded in localStorage');
+    ok(dismissedStored !== null, 'Clicking "Maybe Later" records 24h dismissal timestamp in localStorage');
 
     // 3.3 Test Logged-in User Bypass
     console.log('Testing logged-in user bypass...');

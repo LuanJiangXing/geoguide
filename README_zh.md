@@ -28,32 +28,34 @@
 
 ## 核心特色与功能模块
 
-- **全球宏观热力地图 (World Heatmap)**
-  - 首页呈现矢量动态世界地图，直观反映各国家已收录的区域丰满度；
-  - 鼠标悬停即时高亮并显示收录数量，支持领土联动（如中国地图联动台湾、香港、澳门高亮）。
+- **全球热力地图与 235 国直投解锁 (World Map & Direct Global Submissions)**
+  - 首页矢量世界地图实时呈现各国 Meta 收录密度，并按收录数与最新投稿时间自动排序；
+  - 悬停高亮并支持领土联动（如中国联动台湾、香港、澳门）；
+  - 点击地图任意未收录国家，或在提交页搜索全球 **235 个国家/地区** 均可直接投稿，首条过审后自动解锁该国。
 - **高精度矢量图层体系 (Geometry Layers)**
-  - **彩色多边形 (Polygons)**：采用黄金比例色环着色，清晰界定土壤、植被过渡带或行政区域；
-  - **公路折线 (Polylines)**：专为沿线特征（如公路反光标柱、护栏样式、路面虚线）定制的线条几何；
-  - **聚散优化 (Dot Collapse)**：远景大比例尺下小区域自动聚拢为点标记，放大后平滑展为具体边界。
-- **街景联动与历史全景穿梭 (Street View Embed)**
-  - 原生内嵌 Google Street View iframe，完整支持特定 `pano` 标识的历史街景捕获；
-  - 零 Google Maps JavaScript API 配额消耗，无需担心高额账单。
+  - **彩色多边形 (Polygons)**：采用黄金比例色环着色，清晰界定地貌、植被、土壤过渡带与行政区域；
+  - **公路折线 (Polylines)**：专为沿线特征（标柱、护栏、路面标线等）定制的折线绘制与修剪工具；
+  - **缩放聚散 (Dot Collapse)**：低缩放层级下小区域自动收拢为点标记，放大后平滑展开为真实边界。
+- **360° 街景联动与历史全景 (Street View Embed)**
+  - 原生内嵌 Google Street View iframe，首帧即时挂载，完整支持特定 `pano` 标识的历史街景捕获；
+  - 街景浏览零 Google Maps JavaScript API 配额消耗。
 - **开箱即用与零 Key 优雅降级 (Zero-Key Out-of-the-Box)**
-  - 默认基于 **OpenStreetMap (CartoDB 瓦片)** 运行，**完全无需任何 API Key 即可 100% 正常缩放与浏览全站图鉴**；
-  - 未配置 Google Key 时，街景区域提供清晰友好的自建 Key 指引，绝不会导致页面报错或死锁。
-- **社区共建、投稿与审核体系 (Community Co-creation)**
-  - 内置便捷的在线多边形与折线绘制工具，支持国家级攻略投稿与 **KML / GeoJSON 一键导入**；
-  - 完善的审核后台队列（已通过、需修改、已拒绝三态流转）；
-  - 社区六维反馈体系（GOAT、喜欢、实用等）与 25 位贡献者动态 **星系画布**。
+  - 默认基于 **OpenStreetMap / CartoDB 瓦片** 运行，**无需任何 API Key 即可完整浏览地图与图层**；
+  - 配置可选的 Google Maps API Key 后即可启用内嵌街景与 Google 底图切换。
+- **分栏投稿工作台与社区审核 (Submit Studio & Moderation)**
+  - **可调分栏工作台**：支持自由拖拽调宽与左右互换的地图/表单分栏、在线绘制与 **KML / GeoJSON 导入**、弹出式标签选择，以及「特定区域」与「国家通用」双范围独立草稿自动保存；
+  - **8 类出处自动识别**：粘贴 Plonk It、RMRG、YouTube、Bilibili、Google Docs、Discord 等来源链接即可自动识别并展示对应出处徽章；
+  - **上下文快捷入口**：`/explore` 顶部正中常驻极简 `+ Add Meta`（与国家通用攻略星标共存），点击即可直接选择区域性或国家性投稿；
+  - **审核队列与社区反馈**：支持 `Pending / Approved / Rejected / Flagged / Trash` 状态流转与批量审核；内置 6 项独立互动反馈（GOAT、喜欢、实用等）及 25 位贡献者 **星图画布**。
 - **贡献者成长与个性化装扮 (Contributor Progression)**
   - **7 档贡献者路线**：随过审投稿解锁里程碑头衔与双槽头像框装饰，支持全站成就解锁庆祝弹窗；
-  - **自定义头像**：支持本地上传头像、前端 Canvas 裁剪与一键还原 Discord 原头像。
-- **专属复习工具箱与流畅体验 (Study Toolkit)**
-  - **国家范围切换与侧滑筛选**：支持在「仅看当前国家」与「全球漫游」间切换，配备右侧展开的标签筛选与内联国旗的贡献者筛选面板；
-  - **收藏夹工具栏**：支持按最新/最旧排序、按国家筛选（带条目统计）及实时关键词搜索；
-  - **对比模式 (Compare Mode)**：同屏并排对比两处极易混淆的公路或地貌；
-  - **深度分享直链**：支持一键复制精确直链（`/explore?country=...&region=...`），赛后直达街景同屏复盘；
-  - **主题与原生交互**：全局支持羊皮纸质感浅色与极夜暗黑模式切换、统一原生 `<dialog>` 确认弹窗与平滑面板淡入淡出动效。
+  - **自定义头像**：支持本地上传、前端正方形裁剪与一键还原 Discord 原头像。
+- **复习工具箱与流畅体验 (Study Toolkit)**
+  - **国家范围切换与侧滑筛选**：支持在「仅看当前国家」与「全球漫游」间切换，配备右侧展开的标签筛选与贡献者筛选面板；
+  - **收藏夹工具栏**：支持按时间排序、按国家筛选（含条目计数）与关键词搜索；
+  - **对比模式 (Compare Mode)**：同屏并排对比两处易混淆区域或公路线索；
+  - **直链分享**：支持复制精确直链（`/explore?country=...&region=...`）与富媒体预览卡，方便赛后复盘；
+  - **主题与原生交互**：全局支持浅色/深色模式切换、统一原生 `<dialog>` 弹窗通知与平滑面板淡入淡出动效。
 
 ---
 
@@ -118,7 +120,7 @@ TURSO_TOKEN=your_turso_auth_token_here
 admin_password=your_secure_password
 ```
 
-> **提示**：Google Maps API Key 需在 [Google Cloud 控制台](https://console.cloud.google.com/) 免费启用 **Maps Embed API** 与 **Maps JavaScript API**。
+> **提示**：Google Maps API Key 需在 [Google Cloud 控制台](https://console.cloud.google.com/) 启用 **Maps Embed API** 与 **Maps JavaScript API**；其余可选变量（Discord OAuth2、超管 ID、DeepSeek 翻译等）见 [`.env.example`](.env.example)。
 
 #### 3. 构建与本地运行
 ```bash

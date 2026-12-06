@@ -8,16 +8,52 @@
   window._csrfToken = getCsrfToken();
 
   window._user = null;
+
+  function currentRelativeUrl() {
+    return (window.location.pathname || '/') + (window.location.search || '');
+  }
+
+  function buildLoginUrl(returnTo, cancelTo) {
+    var ret = (typeof returnTo === 'string' && returnTo.charAt(0) === '/') ? returnTo : currentRelativeUrl();
+    var cancel = (typeof cancelTo === 'string' && cancelTo.charAt(0) === '/') ? cancelTo : currentRelativeUrl();
+    var url = '/api/auth?action=login';
+    if (ret && ret !== '/') url += '&return_to=' + encodeURIComponent(ret);
+    if (cancel && cancel !== '/') url += '&cancel_to=' + encodeURIComponent(cancel);
+    return url;
+  }
+  window.buildLoginUrl = buildLoginUrl;
+
+  function openLoginModal(opts) {
+    opts = opts || {};
+    var loginHref = buildLoginUrl(opts.returnTo, opts.cancelTo);
+    if (window.GeoUI && typeof window.GeoUI.modal === 'function') {
+      window.GeoUI.modal({
+        id: 'gg-login-prompt',
+        title: opts.title || 'Sign in to continue',
+        titleAddon: opts.titleAddon || null,
+        message: opts.message || 'Sign in to contribute metas.',
+        actions: [
+          { id: 'login', label: 'Login with Discord', variant: 'primary', href: loginHref, autofocus: true }
+        ]
+      });
+      return;
+    }
+    window.location.href = loginHref;
+  }
+  window.openLoginModal = openLoginModal;
+
   window._authReady = new Promise(function(resolve) {
-    fetch('/api/auth?action=me')
-      .then(function(r) { return r.json(); })
+    var req = window.__authMePromise || fetch('/api/auth?action=me').then(function(r) { return r.json(); });
+    req
       .then(function(data) {
-        window._user = data.user;
+        window._user = data && data.user ? data.user : null;
+        try { sessionStorage.setItem('geoguide_logged_in', window._user ? '1' : '0'); } catch (_) {}
         resolve(window._user);
         initNav();
       })
       .catch(function() {
         window._user = null;
+        try { sessionStorage.removeItem('geoguide_logged_in'); } catch (_) {}
         resolve(null);
         initNav();
       });
@@ -46,17 +82,26 @@
     }
     links.appendChild(homeLink);
 
-    if (user) {
-      // Logged in: Submit + My Submissions + user menu
-      var submitLink = document.createElement('a');
-      submitLink.href = '/submit';
-      submitLink.className = 'nav__link';
-      submitLink.textContent = 'Submit';
-      if (window.location.pathname === '/submit') {
-        submitLink.classList.add('is-active');
-      }
-      links.appendChild(submitLink);
+    // Submit is visible to both guests and signed-in users so visitors know contributions are open.
+    // Guests get an in-place login modal instead of navigating to /submit and flashing a login gate.
+    var submitLink = document.createElement('a');
+    submitLink.href = user ? '/submit' : buildLoginUrl('/submit');
+    submitLink.className = 'nav__link';
+    submitLink.textContent = 'Submit';
+    if (window.location.pathname === '/submit') {
+      submitLink.classList.add('is-active');
+    }
+    if (!user) {
+      submitLink.addEventListener('click', function(e) {
+        if (window._user) return;
+        e.preventDefault();
+        openLoginModal({ returnTo: '/submit', cancelTo: currentRelativeUrl() });
+      });
+    }
+    links.appendChild(submitLink);
 
+    if (user) {
+      // Logged in: My Submissions + user menu
       var mySubLink = document.createElement('a');
       mySubLink.href = '/my-submissions';
       mySubLink.className = 'nav__link';
@@ -135,6 +180,7 @@
       logoutBtn.className = 'nav__dropdown-logout';
       logoutBtn.textContent = 'Log Out';
       logoutBtn.addEventListener('click', function() {
+        try { sessionStorage.removeItem('geoguide_logged_in'); } catch (_) {}
         fetch('/api/auth', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-csrf-token': window._csrfToken || '' },
@@ -173,9 +219,9 @@
         }
       }
     } else {
-      // Not logged in: only Login button
+      // Not logged in: Login button returns to current page after OAuth
       var loginLink = document.createElement('a');
-      loginLink.href = '/api/auth?action=login';
+      loginLink.href = buildLoginUrl();
       loginLink.className = 'nav__link nav__link--login';
       loginLink.textContent = 'Login with Discord';
       links.appendChild(loginLink);
@@ -190,6 +236,7 @@
 
   // Expose logout for inline scripts
   window._logout = function() {
+    try { sessionStorage.removeItem('geoguide_logged_in'); } catch (_) {}
     fetch('/api/auth', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-csrf-token': window._csrfToken || '' },

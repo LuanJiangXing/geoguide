@@ -16,9 +16,37 @@
   <script src="js/theme.js?v=3"></script>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <link rel="stylesheet" href="https://unpkg.com/@geoman-io/leaflet-geoman-free@2.20.0/dist/leaflet-geoman.css" />
-  <link rel="stylesheet" href="css/style.css?v=195" />
+  <link rel="stylesheet" href="css/style.css?v=213" />
+  <script>
+    // Start critical API/catalog fetches immediately in <head>, in parallel with Leaflet CDN assets
+    window.__authMePromise = fetch('/api/auth?action=me').then(function(r) { return r.json(); });
+    window.__prefillCatalogPromise = fetch('/data/country-prefill.json').then(function(r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    });
+    window.__submitTagsPromise = (function() {
+      try {
+        var raw = sessionStorage.getItem('geoguide_tags_cache');
+        if (raw) {
+          var cached = JSON.parse(raw);
+          if (cached && cached.ts && (Date.now() - cached.ts) < 120000 && cached.data && cached.data.categories) {
+            return Promise.resolve(cached.data);
+          }
+        }
+      } catch (_) {}
+      return fetch('/api/tags')
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+          if (data && data.categories) {
+            try { sessionStorage.setItem('geoguide_tags_cache', JSON.stringify({ ts: Date.now(), data: data })); } catch (_) {}
+          }
+          return data;
+        });
+    })();
+  </script>
   <style>
     .link-row {
+      position: relative;
       display: flex;
       align-items: center;
       gap: 6px;
@@ -40,6 +68,10 @@
       background: var(--paper);
       color: var(--ink);
       box-sizing: border-box;
+      transition: border-color 0.15s ease;
+    }
+    .link-row__input.is-invalid {
+      border-color: var(--feedback-red);
     }
     .link-row__status {
       flex: 0 0 auto;
@@ -48,14 +80,31 @@
       text-align: center;
     }
     .link-row__status.is-resolved { color: var(--feedback-green); }
-    .link-row__status.is-failed { color: var(--feedback-red); }
+    .link-row__status.is-failed { color: var(--feedback-red); cursor: pointer; }
     .link-row__status.is-resolving { color: var(--ink-faded); animation: pulse 1s infinite; }
     .link-row__error {
-      width: 100%;
+      position: absolute;
+      top: calc(100% + 6px);
+      left: 0;
+      right: 0;
+      z-index: 1050;
+      padding: 8px 12px;
       font-size: 12px;
+      line-height: 1.45;
       color: var(--feedback-red);
-      padding-left: 4px;
+      background: var(--paper-light);
+      border: 1px solid rgba(198, 40, 40, 0.35);
+      border-left: 3px solid var(--feedback-red);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow-md);
       display: none;
+    }
+    .link-row__error.is-visible {
+      display: block;
+    }
+    [data-theme="dark"] .link-row__error {
+      border-color: rgba(240, 138, 138, 0.4);
+      border-left-color: var(--feedback-red);
     }
     .link-row__remove {
       flex: 0 0 auto;
@@ -86,47 +135,132 @@
   </nav>
 
   <div id="submit-form" style="display:none;">
+    <script>
+      // Optimistically paint form immediately for already-logged-in users, apply ?scope=country
+      // before first paint (zero map flash), and restore saved split-pane width synchronously.
+      (function() {
+        var sf = document.getElementById('submit-form');
+        sf.classList.add('is-init');
+        var params = new URLSearchParams(window.location.search);
+        if (params.get('scope') === 'country') {
+          sf.classList.add('is-country-scope');
+        }
+        var likelyLoggedIn = false;
+        try {
+          var loggedHint = sessionStorage.getItem('geoguide_logged_in');
+          if (loggedHint === '1') likelyLoggedIn = true;
+          else if (loggedHint !== '0') likelyLoggedIn = /(^|; )geoguide_csrf=[^;]+/.test(document.cookie);
+        } catch (_) {
+          likelyLoggedIn = /(^|; )geoguide_csrf=[^;]+/.test(document.cookie);
+        }
+        if (likelyLoggedIn) {
+          sf.style.display = 'block';
+        }
+      })();
+    </script>
     <div class="mobile-warning" id="mobile-warning" hidden>
       <span>&#9888; For the best experience, use a desktop browser to draw regions.</span>
-      <button class="mobile-warning__dismiss" id="mobile-warning-dismiss" aria-label="Dismiss">&times;</button>
+      <button type="button" class="mobile-warning__dismiss" id="mobile-warning-dismiss" aria-label="Dismiss">
+        <svg class="gg-toast__close-svg" width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false">
+          <g class="gg-toast__close-arcs" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+            <path d="M12 2 A10 10 0 0 1 22 12"/>
+            <path d="M12 22 A10 10 0 0 1 2 12"/>
+          </g>
+          <g class="gg-toast__close-x" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <line x1="15.5" y1="8.5" x2="8.5" y2="15.5"/>
+            <line x1="8.5" y1="8.5" x2="15.5" y2="15.5"/>
+          </g>
+        </svg>
+      </button>
     </div>
-    <div class="submit-layout">
-      <div id="submit-map" class="submit-layout__map">
-        <!-- 国家范围模式的置灰遮罩。放在 Leaflet 容器内部是安全的：L.map() 只往容器里
-             追加自己的 pane，不会清空既有子节点。z-index 500 压在 pane(400) 之上、
-             控件层(800/1000) 之下，而工具条本身在该模式下被 CSS 隐藏。 -->
-        <div class="submit-map-note" id="submit-map-note" hidden></div>
-      </div>
+    <div class="submit-layout" id="submit-layout">
+      <script>
+        (function() {
+          try {
+            var layout = document.getElementById('submit-layout');
+            var scope = new URLSearchParams(window.location.search).get('scope') === 'country' ? 'country' : 'region';
+            var raw = localStorage.getItem('geoguide_submit_layout_prefs');
+            var prefs = raw ? JSON.parse(raw) : null;
+            var scopePref = (prefs && prefs[scope]) || {};
+            var mapVisible = typeof scopePref.mapVisible === 'boolean' ? scopePref.mapVisible : (scope !== 'country');
+            var w = parseInt(scopePref.formW, 10);
+            if (!mapVisible) layout.classList.add('is-map-hidden');
+            if (prefs && prefs.side === 'left') layout.classList.add('is-swapped');
+            if (w >= 480 && w <= 1600) layout.style.setProperty('--submit-form-w', w + 'px');
+          } catch (_) {}
+        })();
+      </script>
+      <div id="submit-map" class="submit-layout__map"></div>
+      <div class="submit-layout__resizer" id="submit-resizer" role="separator" aria-orientation="vertical" aria-label="Resize form panel" title="Drag to resize · Double-click to reset" tabindex="0"></div>
       <div class="submit-layout__form">
-        <h2>Submit New Region</h2>
-        <!-- 范围开关必须在**动手画之前**：选「整个国家」会把左边画布的工作量整个归零，
-             所以它得排在所有字段之前，也让下面的名称标签能跟着换文案。 -->
+        <div class="submit-form-inner" id="submit-form-inner">
+        <div class="submit-form-header">
+          <h2>Submit New Meta</h2>
+          <div class="submit-layout-controls">
+            <button type="button" class="submit-ctrl-btn submit-ctrl-btn--swap" id="swap-sides-btn" aria-label="Swap map and form sides" title="Swap map & form sides">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                <polyline points="17 1 21 5 17 9"></polyline>
+                <line x1="3" y1="5" x2="21" y2="5"></line>
+                <polyline points="7 23 3 19 7 15"></polyline>
+                <line x1="21" y1="19" x2="3" y2="19"></line>
+              </svg>
+            </button>
+            <button type="button" class="submit-ctrl-btn submit-ctrl-btn--map" id="toggle-map-btn" aria-pressed="true">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                <polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"></polygon>
+                <line x1="8" y1="2" x2="8" y2="18"></line>
+                <line x1="16" y1="6" x2="16" y2="22"></line>
+              </svg>
+              <span id="toggle-map-label">Hide map</span>
+            </button>
+          </div>
+        </div>
+        <!-- 范围开关必须在**动手画之前**：选「整个国家/地区」会把左边画布收起、表单全页展开。 -->
         <div class="form-group">
           <label>Submission scope</label>
           <div class="scope-choice" role="radiogroup" aria-label="Submission scope">
             <label class="scope-choice__opt">
               <input type="radio" name="scope" value="region" checked />
-              <span>A specific region</span>
+              <span>Specific area</span>
             </label>
             <label class="scope-choice__opt">
               <input type="radio" name="scope" value="country" />
-              <span>A whole country</span>
+              <span>Whole country/region</span>
             </label>
           </div>
-          <p class="scope-hint" id="scope-hint"></p>
+          <p class="scope-hint" id="scope-hint" hidden></p>
         </div>
-        <div class="form-group">
-          <label for="region-name" id="region-name-label">Region Name</label>
-          <input type="text" id="region-name" placeholder="e.g. Cape Town Table Mountains" maxlength="60" />
-        </div>
-        <div class="form-group">
-          <label for="region-country">Country / Region</label>
-          <select id="region-country">
-            <option value="">--Select country/region--</option>
-          </select>
-          <div class="country-propose-hint">
-            <span>Don’t see your country?</span>
-            <a href="javascript:void(0)" id="propose-country-link" class="propose-country-link">Propose a new country →</a>
+        <div class="submit-row-2">
+          <div class="form-group">
+            <div class="form-label-row form-label-row--spread">
+              <label for="region-name" id="region-name-label">Region Name</label>
+              <span class="form-char-count" id="region-name-count" aria-live="polite">0/60</span>
+            </div>
+            <textarea id="region-name" class="form-name-input" rows="1" placeholder="e.g. Cape Town Table Mountains" maxlength="60"></textarea>
+          </div>
+          <div class="form-group">
+            <label for="country-combo-input">Country / Region</label>
+            <div class="country-combo" id="country-combo">
+              <div class="country-combo__control">
+                <img class="country-combo__flag" id="country-combo-flag" alt="" aria-hidden="true" hidden />
+                <input
+                  type="text"
+                  id="country-combo-input"
+                  class="country-combo__input"
+                  autocomplete="off"
+                  role="combobox"
+                  aria-expanded="false"
+                  aria-controls="country-combo-list"
+                  aria-autocomplete="list"
+                />
+                <button type="button" class="country-combo__action country-combo__clear" id="country-combo-clear" aria-label="Clear country" hidden>&times;</button>
+                <button type="button" class="country-combo__action country-combo__toggle" id="country-combo-toggle" aria-label="Toggle country list" aria-expanded="false">&#9662;</button>
+              </div>
+              <div class="country-combo__menu" id="country-combo-list" role="listbox" hidden></div>
+            </div>
+            <select id="region-country" class="sr-only" tabindex="-1" aria-hidden="true">
+              <option value="">--Select country/region--</option>
+            </select>
           </div>
         </div>
         <div class="form-group">
@@ -148,117 +282,127 @@
           </div>
         </div>
         <div class="form-group">
-          <button type="button" class="toggle-propose" id="toggle-propose">+ Propose new tags</button>
-          <div class="propose-tags" id="propose-tags" hidden>
-            <input type="text" id="proposed-tag-names" placeholder="Tag name(s), comma-separated" />
-            <select id="proposed-tag-category">
-              <option value="">-- Select category --</option>
-            </select>
-            <button type="button" class="add-proposed" id="add-proposed">Add to proposal</button>
-            <div class="propose-error" id="propose-error" hidden></div>
-            <div class="proposed-list" id="proposed-list"></div>
+          <div class="propose-tags-anchor" id="propose-tags-anchor">
+            <button type="button" class="toggle-propose" id="toggle-propose" aria-expanded="false" aria-controls="propose-tags">
+              <span>+ Propose new tags</span>
+              <span class="toggle-propose__chevron" aria-hidden="true">&#9662;</span>
+            </button>
+            <div class="propose-tags" id="propose-tags" hidden>
+              <input type="text" id="proposed-tag-names" placeholder="Tag name(s), comma-separated" />
+              <select id="proposed-tag-category">
+                <option value="">-- Select category --</option>
+              </select>
+              <div class="propose-error" id="propose-error" hidden></div>
+              <div class="propose-tags__actions">
+                <button type="button" class="modal-btn modal-btn--primary" id="add-proposed">Add to proposal</button>
+              </div>
+            </div>
           </div>
+          <div class="proposed-list" id="proposed-list"></div>
         </div>
         <div class="form-group" id="link-list-container">
           <label>Google Maps Links <span style="font-weight:400;color:var(--ink-faded);">(1–5)</span></label>
           <div id="link-inputs">
             <!-- Dynamic link rows inserted by JS -->
           </div>
-          <button type="button" class="btn btn--secondary" id="add-link-btn" style="margin-top:8px;font-size:13px;">+ Add another link</button>
+          <button type="button" class="toggle-propose" id="add-link-btn" style="margin-top:4px;">+ Add another link</button>
         </div>
         <div class="form-group" id="source-group">
-          <label for="source-url">Source <span style="font-weight:400;color:var(--ink-faded);">(optional)</span></label>
-          <p class="source-picker__hint">If this submission quotes another guide, credit it here. Pick the source, then paste the link.</p>
+          <div class="form-label-row">
+            <label for="source-url">Source <span style="font-weight:400;color:var(--ink-faded);">(optional)</span></label>
+            <div class="constellation__info submit-info">
+              <button type="button" class="constellation__info-btn" id="source-info-btn"
+                      aria-label="About Source attribution" aria-expanded="false"
+                      aria-controls="source-info-panel">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                     stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+                     aria-hidden="true" focusable="false">
+                  <circle cx="12" cy="12" r="10"/>
+                  <line x1="12" y1="16" x2="12" y2="12"/>
+                  <line x1="12" y1="8" x2="12.01" y2="8"/>
+                </svg>
+              </button>
+              <div class="constellation__info-panel" id="source-info-panel" hidden>
+                <p>If this submission quotes another guide, credit it here.</p>
+              </div>
+            </div>
+          </div>
           <div class="source-chips" id="source-chips">
-            <!-- plonkit / rmrg 只用图标：图标本身认得出来，不再叠文字。
-                 图标是按钮的唯一内容，所以可读名称必须补在按钮上，否则读屏只剩一个"按钮"。 -->
-            <button type="button" class="source-chip" data-source="plonkit" aria-pressed="false" aria-label="Plonk It">
+            <button type="button" class="source-chip" data-source="plonkit" aria-pressed="false" aria-label="Plonk It" title="Plonk It">
               <img class="source-chip__icon" src="images/source-plonkit.webp" alt="" aria-hidden="true" />
             </button>
-            <button type="button" class="source-chip" data-source="rmrg" aria-pressed="false" aria-label="RMRG">
+            <button type="button" class="source-chip" data-source="rmrg" aria-pressed="false" aria-label="RMRG" title="RMRG">
               <img class="source-chip__icon" src="images/source-rmrg.png" alt="" aria-hidden="true" />
             </button>
-            <button type="button" class="source-chip" data-source="geohints" aria-pressed="false">GeoHints</button>
-            <button type="button" class="source-chip" data-source="other" aria-pressed="false">Other</button>
+            <button type="button" class="source-chip" data-source="bilibili" aria-pressed="false" aria-label="Bilibili" title="Bilibili">
+              <img class="source-chip__icon" src="images/source-bilibili.svg" alt="" aria-hidden="true" />
+            </button>
+            <button type="button" class="source-chip" data-source="youtube" aria-pressed="false" aria-label="YouTube" title="YouTube">
+              <img class="source-chip__icon" src="images/source-youtube.svg" alt="" aria-hidden="true" />
+            </button>
+            <button type="button" class="source-chip" data-source="google" aria-pressed="false" aria-label="Google" title="Google Docs / Drive">
+              <img class="source-chip__icon" src="images/source-google.svg" alt="" aria-hidden="true" />
+            </button>
+            <button type="button" class="source-chip" data-source="discord" aria-pressed="false" aria-label="Discord" title="Discord">
+              <img class="source-chip__icon" src="images/source-discord.svg" alt="" aria-hidden="true" />
+            </button>
+            <button type="button" class="source-chip" data-source="other" aria-pressed="false" aria-label="Other website" title="Other website">
+              <svg class="source-chip__icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                <circle cx="12" cy="12" r="10"/>
+                <line x1="2" y1="12" x2="22" y2="12"/>
+                <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+              </svg>
+            </button>
           </div>
-          <div class="source-url-row" id="source-url-wrap" hidden>
+          <div class="source-url-row" id="source-url-wrap">
             <div class="link-row__input-wrap">
-              <input type="url" class="link-row__input" id="source-url" maxlength="300" placeholder="https://..." />
+              <input type="url" class="link-row__input" id="source-url" maxlength="300" placeholder="Paste a guide link, or pick a source above..." />
             </div>
             <span class="link-row__status" id="source-status" aria-label="Source link status"></span>
             <div class="link-row__error" id="source-error"></div>
           </div>
         </div>
-        <div style="display:flex; gap:8px; margin-bottom:12px;">
-          <button type="button" class="btn btn--secondary" id="reuse-last-btn" style="display:none;">&#8635; Reuse last geometry</button>
+        <div class="submit-map-actions">
+          <button type="button" class="submit-ctrl-btn" id="reuse-last-btn" style="display:none;">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+              <polyline points="1 4 1 10 7 10"></polyline>
+              <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path>
+            </svg>
+            <span>Reuse last geometry</span>
+          </button>
           <input type="file" id="import-file" accept=".geojson,.json,.kml" style="display:none;" />
-          <button type="button" class="btn btn--secondary" id="import-btn">&#8681; Import GeoJSON/KML</button>
+          <button type="button" class="submit-ctrl-btn" id="import-btn">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="7 10 12 15 17 10"></polyline>
+              <line x1="12" y1="15" x2="12" y2="3"></line>
+            </svg>
+            <span>Import GeoJSON/KML</span>
+          </button>
         </div>
         <button class="form-submit" id="submit-btn">Submit</button>
         <div class="form-feedback" id="form-feedback"></div>
-        <div class="form-notice">After submission, your entry will be reviewed. Approved entries will appear on the map after the next site update. By submitting, you agree to publish your contribution under <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener" style="color:inherit;text-decoration:underline;">CC BY-NC-SA 4.0</a>. If your submission quotes other sources, please credit them.</div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Proposal Modal -->
-  <div id="proposal-backdrop" class="proposal-backdrop" hidden aria-hidden="true"></div>
-  <div id="proposal-modal" class="proposal-modal" role="dialog" aria-modal="true" aria-labelledby="proposal-modal-title" hidden>
-    <div class="proposal-modal__header">
-      <h3 id="proposal-modal-title">Propose a New Country / Region</h3>
-      <button class="proposal-modal__close" id="proposal-modal-close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
-    </div>
-    <div class="proposal-modal__body">
-      <div class="proposal-section">
-        <label for="proposal-country-select">Country</label>
-        <p class="proposal-hint">Select from the list. Don't see it? It may already be on GeoGuide.</p>
-        <select id="proposal-country-select" style="width:100%;">
-          <option value="">-- Select a country --</option>
-        </select>
-      </div>
-      <div class="proposal-divider"><span>or</span></div>
-      <div class="proposal-section">
-        <label for="proposal-region">Region</label>
-        <p class="proposal-hint">e.g. Alaska / Nordics / South-East Asia, etc. Max 20 characters.</p>
-        <input type="text" id="proposal-region" maxlength="20" placeholder="Enter region name" />
-      </div>
-      <div class="proposal-divider"></div>
-      <div class="proposal-section">
-        <label>Your goal</label>
-        <div class="proposal-meta-toggle" id="proposal-meta-toggle" role="radiogroup" aria-label="Meta goal">
-          <button type="button" class="meta-toggle-btn" data-value="provide" aria-pressed="false">Provide meta</button>
-          <button type="button" class="meta-toggle-btn" data-value="learn" aria-pressed="false">Learn meta</button>
+        <div class="form-notice">After submission, your entry will be reviewed. Approved entries will appear on the map. By submitting, you agree to publish your contribution under <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener" style="color:inherit;text-decoration:underline;">CC BY-NC-SA 4.0</a>.</div>
         </div>
       </div>
-      <div class="proposal-divider"></div>
-      <div class="proposal-section">
-        <label for="proposal-reason">Reason (optional)</label>
-        <p class="proposal-hint">Why should this country or region be added? Max 60 characters.</p>
-        <textarea id="proposal-reason" maxlength="60" rows="2" placeholder="Brief reason..."></textarea>
-      </div>
-      <div class="proposal-modal__actions">
-        <button id="proposal-cancel-btn" class="modal-btn modal-btn--ghost">Cancel</button>
-        <button id="proposal-submit-btn" class="modal-btn modal-btn--primary">Submit Proposal</button>
-      </div>
-      <div id="proposal-error" style="color:var(--feedback-red);font-size:13px;margin-top:8px;display:none;"></div>
     </div>
   </div>
 
   <div id="login-gate" style="display:none;text-align:center;padding:60px 20px;">
     <h2 style="font-family:var(--font-display);margin-bottom:12px;">Login Required</h2>
-    <p style="color:var(--ink-faded);margin-bottom:20px;">Please log in with Discord to submit a region.</p>
+    <p style="color:var(--ink-faded);margin-bottom:20px;">Please sign in to submit metas.</p>
     <a href="/api/auth?action=login" class="form-submit" style="text-decoration:none;display:inline-block;">Login with Discord</a>
   </div>
 
   <script src="js/decorations.js?v=2"></script>
-  <script src="js/auth.js?v=13"></script>
-  <script src="js/utils.js?v=31"></script>
+  <script src="js/auth.js?v=17"></script>
+  <script src="js/utils.js?v=41"></script>
   <script src="js/config.js?v=8"></script>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://unpkg.com/@geoman-io/leaflet-geoman-free@2.20.0/dist/leaflet-geoman.js"></script>
   <script src="https://unpkg.com/leaflet-polylinedecorator@1.6.0/dist/leaflet.polylineDecorator.js"></script>
   <script src="https://unpkg.com/leaflet.gridlayer.googlemutant@0.16.0/dist/Leaflet.GoogleMutant.js"></script>
-  <script src="https://unpkg.com/@tmcw/togeojson@5.8.1/dist/togeojson.umd.js"></script>
+  <script defer src="https://unpkg.com/@tmcw/togeojson@5.8.1/dist/togeojson.umd.js"></script>
   <script src="js/basemap.js?v=4"></script>
   <script>
     var map = L.map('submit-map', {
@@ -541,11 +685,13 @@
         if (cb) cb(_worldPrefillData);
         return;
       }
-      fetch('/data/country-prefill.json')
-        .then(function(r) { return r.ok ? r.json() : {}; })
+      var req = (typeof window._loadCountryCatalog === 'function')
+        ? window._loadCountryCatalog()
+        : fetch('/data/country-prefill.json').then(function(r) { return r.ok ? r.json() : {}; });
+      req
         .then(function(data) {
-          _worldPrefillData = data;
-          if (cb) cb(data);
+          _worldPrefillData = data || {};
+          if (cb) cb(_worldPrefillData);
         })
         .catch(function() {
           if (cb) cb({});
@@ -748,391 +894,74 @@
       });
     }
 
-    // 玩家选择的位置属于尚未支持的国家，提示玩家 propose
-    function showCountryProposePromptToast(unsupportedCountry) {
-      if (typeof hideTagPromptToast === 'function') hideTagPromptToast();
-      if (!window.GeoUI || typeof window.GeoUI.toast !== 'function') return;
-      var msg = 'Point is in ' + unsupportedCountry.name + ', which isn’t on GeoGuide yet. Propose this country?';
-      window.GeoUI.toast(msg, {
-        id: 'country-prompt-toast',
-        className: 'toast--action',
-        duration: 12000,
-        actions: [
-          {
-            id: 'country-prompt-change',
-            label: 'Propose ' + unsupportedCountry.name,
-            variant: 'primary',
-            onClick: function() { openProposalModal(unsupportedCountry.name); }
-          },
-          { id: 'country-prompt-keep', label: 'Dismiss', variant: 'secondary' }
-        ]
-      });
-    }
-
     function hideCountryPromptToast() {
       if (window.GeoUI && typeof window.GeoUI.hideToast === 'function') {
         window.GeoUI.hideToast('country-prompt-toast');
       }
     }
 
-    // --- Proposal Modal (一比一完整复刻 index.html) --------------------------
-    var PRC_COUNTRY_LIST = [
-      "Afghanistan", "Albania", "Algeria", "Andorra", "Angola", "Antigua and Barbuda", "Argentina", "Armenia", "Australia", "Austria", "Azerbaijan",
-      "Bahamas", "Bahrain", "Bangladesh", "Barbados", "Belarus", "Belgium", "Belize", "Benin", "Bhutan", "Bolivia", "Bosnia and Herzegovina", "Botswana", "Brazil", "Brunei", "Bulgaria", "Burkina Faso", "Burundi",
-      "Cabo Verde", "Cambodia", "Cameroon", "Central African Republic", "Chad", "Chile", "China", "Colombia", "Comoros", "Congo", "Costa Rica", "Cote d'Ivoire", "Croatia", "Cuba", "Cyprus", "Czech Republic",
-      "Democratic Republic of the Congo", "Denmark", "Djibouti", "Dominica", "Dominican Republic",
-      "Ecuador", "Egypt", "El Salvador", "Equatorial Guinea", "Eritrea", "Estonia", "Eswatini", "Ethiopia",
-      "Fiji", "Finland", "France",
-      "Gabon", "Gambia", "Georgia", "Germany", "Ghana", "Greece", "Grenada", "Guatemala", "Guinea", "Guinea-Bissau", "Guyana",
-      "Haiti", "Honduras", "Hungary",
-      "Iceland", "India", "Indonesia", "Iran", "Iraq", "Ireland", "Israel", "Italy",
-      "Jamaica", "Japan", "Jordan",
-      "Kazakhstan", "Kenya", "Kiribati", "Kuwait", "Kyrgyzstan",
-      "Laos", "Latvia", "Lebanon", "Lesotho", "Liberia", "Libya", "Liechtenstein", "Lithuania", "Luxembourg",
-      "Madagascar", "Malawi", "Malaysia", "Maldives", "Mali", "Malta", "Marshall Islands", "Mauritania", "Mauritius", "Mexico", "Micronesia", "Moldova", "Monaco", "Mongolia", "Montenegro", "Morocco", "Mozambique", "Myanmar",
-      "Namibia", "Nauru", "Nepal", "Netherlands", "New Zealand", "Nicaragua", "Niger", "Nigeria", "North Korea", "North Macedonia", "Norway",
-      "Oman",
-      "Pakistan", "Palau", "Palestine", "Panama", "Papua New Guinea", "Peru", "Philippines", "Poland", "Portugal",
-      "Qatar",
-      "Romania", "Russia", "Rwanda",
-      "Saint Kitts and Nevis", "Saint Lucia", "Saint Vincent and the Grenadines", "Samoa", "San Marino", "Sao Tome and Principe", "Saudi Arabia", "Senegal", "Serbia", "Seychelles", "Sierra Leone", "Singapore", "Slovakia", "Slovenia", "Solomon Islands", "Somalia", "South Africa", "South Korea", "South Sudan", "Spain", "Sri Lanka", "Sudan", "Suriname", "Sweden", "Switzerland", "Syria",
-      "Tajikistan", "Tanzania", "Thailand", "Timor-Leste", "Togo", "Tonga", "Trinidad and Tobago", "Tunisia", "Turkmenistan", "Tuvalu",
-      "Uganda", "Ukraine", "United Arab Emirates", "United Kingdom", "Uruguay", "Uzbekistan",
-      "Vanuatu", "Vatican City", "Venezuela", "Vietnam",
-      "Yemen",
-      "Zambia", "Zimbabwe"
-    ];
-
-    var COUNTRY_NAME_ALIASES = {
-      "Côte d'Ivoire": "Cote d'Ivoire",
-      "Macedonia": "North Macedonia",
-      "Swaziland": "Eswatini",
-      "Democratic Republic of Congo": "Democratic Republic of the Congo",
-      "Republic of Congo": "Congo",
-      "Brunei Darussalam": "Brunei",
-      "Cape Verde": "Cabo Verde"
-    };
-
-    function openProposalModal(preselectName) {
-      var modal = document.getElementById('proposal-modal');
-      var backdrop = document.getElementById('proposal-backdrop');
-      var select = document.getElementById('proposal-country-select');
-      if (!modal || !backdrop || !select) return;
-
-      // Clear any pending close timeout (prevents race with open)
-      clearTimeout(modal._closeTimeout);
-
-      // Populate country dropdown — filter out existing countries
-      select.innerHTML = '<option value="">-- Select a country --</option>';
-      var existingNames = {};
-      if (window._countryMap) {
-        Object.keys(window._countryMap).forEach(function(id) {
-          if (window._countryMap[id] && window._countryMap[id].name) {
-            existingNames[window._countryMap[id].name.toLowerCase()] = true;
-          }
-        });
-      }
-      PRC_COUNTRY_LIST.forEach(function(name) {
-        if (!existingNames[name.toLowerCase()]) {
-          var opt = document.createElement('option');
-          opt.value = name;
-          opt.textContent = name;
-          select.appendChild(opt);
-        }
-      });
-
-      // Bind dimming — set onchange/onfocus directly on the element objects
-      var regionInput = document.getElementById('proposal-region');
-      var regionEl = regionInput ? regionInput.parentElement : null;
-      var countryEl = select.parentElement;
-      select.onclick = function() {
-        if (countryEl) { countryEl.style.opacity = ''; countryEl.style.pointerEvents = ''; }
-        if (regionEl) { regionEl.style.opacity = '0.3'; regionEl.style.pointerEvents = 'none'; }
-      };
-      select.onchange = function() {
-        if (!select.value) { resetDim(); }
-      };
-      select.onblur = function() {
-        if (!select.value) { resetDim(); }
-      };
-      if (regionInput) {
-        regionInput.oninput = function() {
-          if (regionInput.value.trim()) {
-            if (countryEl) { countryEl.style.opacity = '0.3'; countryEl.style.pointerEvents = 'none'; }
-          } else {
-            resetDim();
-          }
-        };
-      }
-      function resetDim() {
-        if (countryEl) { countryEl.style.opacity = ''; countryEl.style.pointerEvents = ''; }
-        if (regionEl) { regionEl.style.opacity = ''; regionEl.style.pointerEvents = ''; }
-      }
-
-      // Reset form
-      if (regionInput) regionInput.value = '';
-      var reasonInput = document.getElementById('proposal-reason');
-      if (reasonInput) reasonInput.value = '';
-      var errorEl = document.getElementById('proposal-error');
-      if (errorEl) { errorEl.style.display = 'none'; errorEl.textContent = ''; }
-      setMetaIntent('provide');
-      resetDim();
-
-      // 点击提示条或外部传入预选国家
-      if (preselectName) {
-        var target = COUNTRY_NAME_ALIASES[preselectName] || preselectName;
-        for (var optIdx = 0; optIdx < select.options.length; optIdx++) {
-          if (select.options[optIdx].value.toLowerCase() === target.toLowerCase()) {
-            select.value = select.options[optIdx].value;
-            if (countryEl) { countryEl.style.opacity = ''; countryEl.style.pointerEvents = ''; }
-            if (regionEl) { regionEl.style.opacity = '0.3'; regionEl.style.pointerEvents = 'none'; }
-            break;
-          }
-        }
-      }
-
-      // Show
-      modal.hidden = false;
-      backdrop.hidden = false;
-      backdrop.removeAttribute('aria-hidden');
-      document.body.style.overflow = 'hidden';
-      requestAnimationFrame(function() {
-        modal.classList.add('is-open');
-        backdrop.classList.add('is-open');
-      });
-    }
-
-    function closeProposalModal() {
-      var modal = document.getElementById('proposal-modal');
-      var backdrop = document.getElementById('proposal-backdrop');
-      if (!modal || !backdrop) return;
-      modal.classList.remove('is-open');
-      backdrop.classList.remove('is-open');
-      modal._closeTimeout = setTimeout(function() {
-        modal.hidden = true;
-        backdrop.hidden = true;
-        backdrop.setAttribute('aria-hidden', 'true');
-        document.body.style.overflow = '';
-      }, 250);
-    }
-
-    var metaIntent = null;
-    function setMetaIntent(value) {
-      metaIntent = value;
-      document.querySelectorAll('#proposal-meta-toggle .meta-toggle-btn').forEach(function(b) {
-        var on = b.getAttribute('data-value') === value;
-        b.classList.toggle('is-selected', on);
-        b.setAttribute('aria-pressed', on ? 'true' : 'false');
-      });
-    }
-
-    function initProposalModal() {
-      document.querySelectorAll('#proposal-meta-toggle .meta-toggle-btn').forEach(function(b) {
-        b.addEventListener('click', function() { setMetaIntent(b.getAttribute('data-value')); });
-      });
-      setMetaIntent('provide');
-
-      var submitBtn = document.getElementById('proposal-submit-btn');
-      if (submitBtn) {
-        submitBtn.addEventListener('click', function() {
-          var countrySelect = document.getElementById('proposal-country-select');
-          var countryVal = countrySelect ? countrySelect.value : '';
-          var regionInput = document.getElementById('proposal-region');
-          var regionVal = regionInput ? regionInput.value.trim() : '';
-          var reasonInput = document.getElementById('proposal-reason');
-          var reasonVal = reasonInput ? reasonInput.value.trim() : '';
-          var errorEl = document.getElementById('proposal-error');
-
-          // Determine which field was filled
-          var proposedName, proposalType;
-          if (countryVal && regionVal) {
-            if (errorEl) {
-              errorEl.textContent = 'Please fill in either Country or Region, not both.';
-              errorEl.style.display = 'block';
-            }
-            return;
-          }
-          if (countryVal) {
-            proposedName = countryVal;
-            proposalType = 'country';
-          } else if (regionVal) {
-            proposedName = regionVal;
-            proposalType = 'region';
-          } else {
-            if (errorEl) {
-              errorEl.textContent = 'Please select a country or enter a region name.';
-              errorEl.style.display = 'block';
-            }
-            return;
-          }
-
-          if (proposalType === 'region' && proposedName.length > 20) {
-            if (errorEl) {
-              errorEl.textContent = 'Region name must be 20 characters or fewer.';
-              errorEl.style.display = 'block';
-            }
-            return;
-          }
-          if (proposedName.length < 2) {
-            if (errorEl) {
-              errorEl.textContent = 'Name must be at least 2 characters.';
-              errorEl.style.display = 'block';
-            }
-            return;
-          }
-          if (reasonVal.length > 60) {
-            if (errorEl) {
-              errorEl.textContent = 'Reason must be 60 characters or fewer.';
-              errorEl.style.display = 'block';
-            }
-            return;
-          }
-          if (!metaIntent) {
-            if (errorEl) {
-              errorEl.textContent = 'Please choose whether you want to provide or learn meta.';
-              errorEl.style.display = 'block';
-            }
-            return;
-          }
-
-          if (!window._user) {
-            if (errorEl) {
-              errorEl.innerHTML = 'Please <a href="/api/auth?action=login" style="color:var(--soil-dark);text-decoration:underline;">login with Discord</a> to submit proposals.';
-              errorEl.style.display = 'block';
-            }
-            return;
-          }
-
-          var origText = submitBtn.textContent;
-          submitBtn.disabled = true;
-          submitBtn.textContent = 'Submitting...';
-
-          var postPromise = fetch('/api/user-submissions', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'x-csrf-token': window._csrfToken || '' },
-            body: JSON.stringify({ action: 'propose-country', proposed_name: proposedName, proposal_type: proposalType, reason: reasonVal, meta_intent: metaIntent })
-          })
-          .then(function(r) { return r.json().then(function(data) { return { ok: r.ok, data: data }; }); })
-          .then(function(result) {
-            submitBtn.disabled = false;
-            submitBtn.textContent = origText;
-            if (result.data.error) {
-              if (errorEl) {
-                errorEl.textContent = result.data.error;
-                errorEl.style.display = 'block';
-              }
-              return;
-            }
-            // Success
-            closeProposalModal();
-            showCountryToast('Proposal for ' + proposedName + ' submitted! Thanks for your suggestion.');
-          })
-          .catch(function() {
-            submitBtn.disabled = false;
-            submitBtn.textContent = origText;
-            if (errorEl) {
-              errorEl.textContent = 'Network error. Please try again.';
-              errorEl.style.display = 'block';
-            }
-          });
-
-          if (typeof disableWhile === 'function') {
-            disableWhile(submitBtn, 'Submitting...', postPromise);
-          }
-        });
-      }
-
-      // Close handlers
-      var closeBtn = document.getElementById('proposal-modal-close');
-      if (closeBtn) closeBtn.addEventListener('click', closeProposalModal);
-      var cancelBtn = document.getElementById('proposal-cancel-btn');
-      if (cancelBtn) cancelBtn.addEventListener('click', closeProposalModal);
-      var backdrop = document.getElementById('proposal-backdrop');
-      if (backdrop) backdrop.addEventListener('click', function(e) {
-        if (e.target === e.currentTarget) closeProposalModal();
-      });
-      document.addEventListener('keydown', function(e) {
-        if (e.key === 'Escape' && !document.getElementById('proposal-modal').hidden) {
-          closeProposalModal();
-        }
-      });
-    }
-    initProposalModal();
-
     function handleFirstPointCountry(latlng) {
       if (typeof currentScope !== 'undefined' && currentScope === 'country') return;
       if (!latlng || typeof latlng.lat !== 'number' || typeof latlng.lng !== 'number') return;
 
       resolveCountryFromLatLng(latlng.lat, latlng.lng, function(detectedId, unsupportedCountry) {
-        var map = window._countryMap;
+        var map = window._countryMap || {};
         var select = document.getElementById('region-country');
-        if (!select || !map) return;
+        if (!select) return;
 
-        // 如果玩家选择的位置属于尚未支持的国家，提示玩家 propose
-        if (unsupportedCountry && unsupportedCountry.name) {
-          showCountryProposePromptToast(unsupportedCountry);
-          return;
+        var targetId = detectedId;
+        var targetCountry = (targetId && map[targetId]) ? map[targetId] : null;
+        var isNewCountry = false;
+
+        // If point falls inside a country not yet active in DB, resolve it against the 235-country catalog
+        if (!targetCountry && unsupportedCountry) {
+          var hit = typeof window._lookupCountryCatalog === 'function'
+            ? (window._lookupCountryCatalog(unsupportedCountry.iso) || window._lookupCountryCatalog(unsupportedCountry.name))
+            : null;
+          if (hit) {
+            targetId = hit.id;
+            targetCountry = { id: hit.id, name: hit.name, flag: hit.flag };
+            isNewCountry = !map[hit.id];
+          }
         }
 
-        if (!detectedId || !map[detectedId]) return;
+        if (!targetId || !targetCountry) return;
 
-        var detectedCountry = map[detectedId];
         var currentId = select.value;
+        if (currentId && currentId === targetId) return;
 
-        // Case 1: 玩家已选国家且与解析国家一致 → 不做任何事
-        if (currentId && currentId === detectedId) {
-          return;
-        }
-
-        // Case 2: 玩家已选国家但与解析国家不一致 → 提示玩家是否更改，但不自动改
-        if (currentId && currentId !== detectedId) {
-          var currentCountry = map[currentId] || { name: currentId };
-          showCountryPromptToast(detectedCountry, currentCountry, function() {
-            select.value = detectedId;
+        if (currentId && currentId !== targetId) {
+          var curCatalog = typeof window._lookupCountryCatalog === 'function' ? window._lookupCountryCatalog(currentId) : null;
+          var currentCountry = map[currentId] || curCatalog || { name: currentId };
+          showCountryPromptToast(targetCountry, currentCountry, function() {
+            select.value = targetId;
             select.dispatchEvent(new Event('change', { bubbles: true }));
             select.dispatchEvent(new Event('input', { bubbles: true }));
-            showCountryToast('Country changed to ' + detectedCountry.name);
-          }, function() {
-            // Keep: do nothing
-          });
+            showCountryToast(isNewCountry
+              ? ('Country changed to ' + targetCountry.name + ' (will unlock once approved!)')
+              : ('Country changed to ' + targetCountry.name));
+          }, function() {});
           return;
         }
 
-        // Case 3: 玩家未选择国家 → 直接帮他预填，但弹窗告知
         if (!currentId) {
-          select.value = detectedId;
+          select.value = targetId;
           select.dispatchEvent(new Event('change', { bubbles: true }));
           select.dispatchEvent(new Event('input', { bubbles: true }));
-          showCountryToast('Auto-selected ' + detectedCountry.name + ' based on map location');
+          showCountryToast(isNewCountry
+            ? ('Auto-selected ' + targetCountry.name + ' — it will unlock once approved!')
+            : ('Auto-selected ' + targetCountry.name + ' based on map location'));
         }
       });
     }
 
-    // 监听国家下拉框手动改动，及时收起 prompt toast
+    // 监听国家下拉框手动改动，及时收起 prompt toast 并同步搜索框显示
     var countrySelectEl = document.getElementById('region-country');
     if (countrySelectEl) {
       countrySelectEl.addEventListener('change', function() {
         hideCountryPromptToast();
-        if (countrySelectEl.value === '__propose__') {
-          countrySelectEl.value = '';
-          openProposalModal();
-        }
+        if (typeof window._syncCountryCombo === 'function') window._syncCountryCombo();
       });
-    }
-    var proposeCountryLink = document.getElementById('propose-country-link');
-    if (proposeCountryLink) {
-      proposeCountryLink.addEventListener('click', function(e) {
-        e.preventDefault();
-        openProposalModal();
-      });
-    }
-
-    // Auto-open proposal modal if ?action=propose or ?propose query param is present
-    var proposeUrlParams = new URLSearchParams(window.location.search);
-    if (proposeUrlParams.get('action') === 'propose' || proposeUrlParams.has('propose')) {
-      setTimeout(function() {
-        openProposalModal();
-      }, 300);
     }
 
     map.on('pm:drawstart', function(e) {
@@ -1312,32 +1141,339 @@
       + '<button id="batch-arrow-btn" class="shape-list__batch-arrow" style="display:none;" title="Toggle arrows on all lines">Arrows</button>'
       + '</div>'
       + '<div id="shape-list-items" class="shape-list__items"></div>';
-    document.querySelector('.submit-layout__form').insertBefore(
+    var _submitBtnEl = document.querySelector('.form-submit');
+    (_submitBtnEl ? _submitBtnEl.parentNode : document.querySelector('.submit-layout__form')).insertBefore(
       shapeListDiv,
-      document.querySelector('.form-submit')
+      _submitBtnEl
     );
 
-    // ---- 提交范围（region / country）----------------------------------------------------
-    // country 模式下不绘制任何几何。类挂在 #submit-form 上，CSS 会把形状层、Geoman 工具条、
-    // 复用按钮、手机端警告一并收起；**drawnLayers 一个都不删** —— 用户画了半天的东西不该被
-    // 一次误触销毁，切回 region 时摘掉 class 即原样复原。形状列表有内联 display，CSS 压不过，
-    // 所以它自己认 currentScope（见 renderShapeList）。
-    var currentScope = 'region';   // var 提升：若 renderShapeList 早于本块被调到会读到 undefined，
-                                   // 而 undefined !== 'country'，正好落回默认行为。
+    // ---- Unified Split-Pane, Per-Scope Map Preference & Swap-Sides Controller ----
+    var currentScope = 'region';
+    var _scopeSyncTimer = null;
     var SCOPE_COPY = {
       region: {
         nameLabel: 'Region Name',
         namePlaceholder: 'e.g. Cape Town Table Mountains',
-        hint: 'Draw the area this guide applies to — polygon, line, or point.'
+        hint: ''
       },
       country: {
         nameLabel: 'Name',
         namePlaceholder: 'e.g. Japan — bollards & poles',
-        hint: 'A country-wide guide covers the whole country — no drawing needed.'
+        hint: ''
       }
     };
 
-    function setScope(mode) {
+    var submitLayoutApi = (function initSubmitLayoutController() {
+      var layout = document.getElementById('submit-layout');
+      var resizer = document.getElementById('submit-resizer');
+      var toggleMapBtn = document.getElementById('toggle-map-btn');
+      var toggleMapLabel = document.getElementById('toggle-map-label');
+      var swapSidesBtn = document.getElementById('swap-sides-btn');
+
+      var PREFS_KEY = 'geoguide_submit_layout_prefs';
+      var MIN_FORM_W = 480;
+      var MIN_MAP_W = 320;
+      var DEFAULT_FORM_W = 480;
+      var rafId = 0;
+
+      function defaultPrefs() {
+        return {
+          region:  { mapVisible: true,  formW: DEFAULT_FORM_W },
+          country: { mapVisible: false, formW: DEFAULT_FORM_W },
+          side: 'right'
+        };
+      }
+
+      function loadPrefs() {
+        var base = defaultPrefs();
+        try {
+          var raw = localStorage.getItem(PREFS_KEY);
+          if (raw) {
+            var parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === 'object') {
+              ['region', 'country'].forEach(function(sc) {
+                if (parsed[sc] && typeof parsed[sc] === 'object') {
+                  if (typeof parsed[sc].mapVisible === 'boolean') base[sc].mapVisible = parsed[sc].mapVisible;
+                  var w = parseInt(parsed[sc].formW, 10);
+                  if (w >= MIN_FORM_W && w <= 1600) base[sc].formW = w;
+                }
+              });
+              if (parsed.side === 'left' || parsed.side === 'right') base.side = parsed.side;
+            }
+          }
+        } catch (_) {}
+        return base;
+      }
+
+      var prefs = loadPrefs();
+      var activeMapVisible = true;
+      var activeFormW = DEFAULT_FORM_W;
+
+      function savePrefs() {
+        try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch (_) {}
+      }
+
+      function clampW(px) {
+        var total = (layout && layout.clientWidth) || window.innerWidth || 1200;
+        var maxW = Math.max(MIN_FORM_W, total - MIN_MAP_W - 8);
+        return Math.round(Math.max(MIN_FORM_W, Math.min(maxW, px)));
+      }
+
+      function getScopePref(scope) {
+        return prefs[scope === 'country' ? 'country' : 'region'];
+      }
+
+      function isMapVisible() {
+        return !!activeMapVisible;
+      }
+
+      function redrawAllDrawnLayers() {
+        if (typeof drawnLayers === 'undefined' || !Array.isArray(drawnLayers)) return;
+        drawnLayers.forEach(function(layer) {
+          if (!layer) return;
+          if (typeof layer.redraw === 'function') {
+            try { layer.redraw(); } catch (_) {}
+          }
+          if (typeof layer.eachLayer === 'function') {
+            layer.eachLayer(function(l) {
+              if (l && typeof l.redraw === 'function') {
+                try { l.redraw(); } catch (_) {}
+              }
+            });
+          }
+        });
+      }
+
+      var lastObservedMapW = 0;
+      var lastObservedMapH = 0;
+      var resizeObsRaf = 0;
+      var mapElForObs = document.getElementById('submit-map');
+      if (mapElForObs && typeof ResizeObserver === 'function') {
+        var mapResizeObs = new ResizeObserver(function(entries) {
+          var rect = entries && entries[0] && entries[0].contentRect;
+          if (!rect) return;
+          var w = Math.round(rect.width);
+          var h = Math.round(rect.height);
+          if (w <= 0 || h <= 0 || (w === lastObservedMapW && h === lastObservedMapH)) return;
+          lastObservedMapW = w;
+          lastObservedMapH = h;
+          if (resizeObsRaf) cancelAnimationFrame(resizeObsRaf);
+          resizeObsRaf = requestAnimationFrame(function() {
+            resizeObsRaf = 0;
+            if (typeof map !== 'undefined' && map && typeof map.invalidateSize === 'function') {
+              map.invalidateSize({ animate: false });
+            }
+          });
+        });
+        mapResizeObs.observe(mapElForObs);
+      }
+
+      function scheduleMapSync() {
+        clearTimeout(_scopeSyncTimer);
+        var mapEl = document.getElementById('submit-map');
+        var formEl = layout ? layout.querySelector('.submit-layout__form') : null;
+        var synced = false;
+        function syncNow() {
+          if (synced) return;
+          synced = true;
+          clearTimeout(_scopeSyncTimer);
+          if (typeof map !== 'undefined' && map && typeof map.invalidateSize === 'function') {
+            map.invalidateSize({ animate: false });
+          }
+          redrawAllDrawnLayers();
+          if (window._pendingShapeFitBounds && typeof map !== 'undefined' && map && typeof map.fitBounds === 'function') {
+            var b = window._pendingShapeFitBounds;
+            window._pendingShapeFitBounds = null;
+            try { map.fitBounds(b, { padding: [30, 30] }); } catch (_) {}
+            redrawAllDrawnLayers();
+          } else if (typeof window._flushPendingCountryFly === 'function') {
+            window._flushPendingCountryFly();
+          }
+        }
+        function onTransitionEnd(ev) {
+          if (ev.target !== mapEl && ev.target !== formEl) return;
+          if (ev.propertyName !== 'flex-grow' && ev.propertyName !== 'flex-basis') return;
+          if (mapEl) mapEl.removeEventListener('transitionend', onTransitionEnd);
+          if (formEl) formEl.removeEventListener('transitionend', onTransitionEnd);
+          syncNow();
+        }
+        if (mapEl) mapEl.addEventListener('transitionend', onTransitionEnd);
+        if (formEl) formEl.addEventListener('transitionend', onTransitionEnd);
+        _scopeSyncTimer = setTimeout(syncNow, 260);
+      }
+
+      function syncMapInteractivity(visible, isCountry) {
+        if (isCountry && typeof map !== 'undefined' && map && map.pm && map.pm.disableDraw) {
+          map.pm.disableDraw();
+        }
+        ['dragging', 'touchZoom', 'doubleClickZoom', 'scrollWheelZoom', 'boxZoom', 'keyboard'].forEach(function(h) {
+          if (typeof map !== 'undefined' && map && map[h]) {
+            if (visible && typeof map[h].enable === 'function') map[h].enable();
+            else if (!visible && typeof map[h].disable === 'function') map[h].disable();
+          }
+        });
+      }
+
+      function applyW(px, save) {
+        activeFormW = clampW(px);
+        if (layout) layout.style.setProperty('--submit-form-w', activeFormW + 'px');
+        if (typeof window._syncRegionNameUI === 'function') window._syncRegionNameUI();
+        if (save) {
+          getScopePref(currentScope).formW = activeFormW;
+          savePrefs();
+        }
+      }
+
+      function renderLayoutState(scope, visible, widthPx, triggerSync) {
+        var wasHidden = layout ? layout.classList.contains('is-map-hidden') : false;
+        activeMapVisible = !!visible;
+        activeFormW = clampW(widthPx || DEFAULT_FORM_W);
+        if (layout) {
+          layout.style.setProperty('--submit-form-w', activeFormW + 'px');
+          layout.classList.toggle('is-map-hidden', !activeMapVisible);
+          layout.classList.toggle('is-swapped', prefs.side === 'left');
+        }
+        if (toggleMapBtn) {
+          toggleMapBtn.setAttribute('aria-pressed', activeMapVisible ? 'true' : 'false');
+          toggleMapBtn.classList.toggle('is-prominent', !activeMapVisible);
+        }
+        if (toggleMapLabel) {
+          toggleMapLabel.textContent = activeMapVisible ? 'Hide map' : 'Show map';
+        }
+        syncMapInteractivity(activeMapVisible, scope === 'country');
+        if (typeof window._syncRegionNameUI === 'function') {
+          requestAnimationFrame(window._syncRegionNameUI);
+        }
+        if (activeMapVisible && (wasHidden || triggerSync)) {
+          scheduleMapSync();
+        }
+      }
+
+      function applySavedPrefForScope(scope) {
+        var sp = getScopePref(scope);
+        renderLayoutState(scope, !!sp.mapVisible, sp.formW || DEFAULT_FORM_W, false);
+      }
+
+      function syncScopeOnly(scope) {
+        // Keep current map visibility & panel width steady on in-page scope toggle (zero jump!)
+        syncMapInteractivity(activeMapVisible, scope === 'country');
+      }
+
+      if (toggleMapBtn) {
+        toggleMapBtn.addEventListener('click', function() {
+          var nextVisible = !activeMapVisible;
+          var sp = getScopePref(currentScope);
+          sp.mapVisible = nextVisible;
+          savePrefs();
+          renderLayoutState(currentScope, nextVisible, activeFormW, nextVisible);
+        });
+      }
+
+      if (swapSidesBtn) {
+        swapSidesBtn.addEventListener('click', function() {
+          prefs.side = (prefs.side === 'left') ? 'right' : 'left';
+          savePrefs();
+          if (layout) layout.classList.toggle('is-swapped', prefs.side === 'left');
+          if (typeof map !== 'undefined' && map && typeof map.invalidateSize === 'function') {
+            map.invalidateSize({ animate: false });
+          }
+        });
+      }
+
+      if (layout && resizer) {
+        resizer.addEventListener('pointerdown', function(e) {
+          if (e.button !== 0 || !isMapVisible()) return;
+          e.preventDefault();
+          if (typeof resizer.setPointerCapture === 'function') {
+            try { resizer.setPointerCapture(e.pointerId); } catch (_) {}
+          }
+          layout.classList.add('is-resizing');
+          resizer.classList.add('is-dragging');
+          document.body.classList.add('is-resizing-submit');
+
+          var rect = layout.getBoundingClientRect();
+          var isSwapped = layout.classList.contains('is-swapped');
+          var startX = e.clientX;
+          var dragged = false;
+          function calcWidth(clientX) {
+            return isSwapped ? (clientX - rect.left) : (rect.right - clientX);
+          }
+          function onMove(ev) {
+            if (!dragged && Math.abs(ev.clientX - startX) < 3) return;
+            dragged = true;
+            var next = calcWidth(ev.clientX);
+            if (rafId) cancelAnimationFrame(rafId);
+            rafId = requestAnimationFrame(function() {
+              rafId = 0;
+              applyW(next, false);
+            });
+          }
+          function onEnd(ev) {
+            if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+            if (dragged && ev && typeof ev.clientX === 'number') {
+              applyW(calcWidth(ev.clientX), false);
+            }
+            layout.classList.remove('is-resizing');
+            resizer.classList.remove('is-dragging');
+            document.body.classList.remove('is-resizing-submit');
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', onEnd);
+            window.removeEventListener('pointercancel', onEnd);
+            if (dragged) {
+              applyW(activeFormW, true);
+              if (typeof map !== 'undefined' && map && typeof map.invalidateSize === 'function') {
+                map.invalidateSize({ animate: false });
+              }
+            }
+          }
+          window.addEventListener('pointermove', onMove);
+          window.addEventListener('pointerup', onEnd);
+          window.addEventListener('pointercancel', onEnd);
+        });
+
+        resizer.addEventListener('dblclick', function() {
+          if (!isMapVisible()) return;
+          applyW(DEFAULT_FORM_W, true);
+          scheduleMapSync();
+        });
+
+        resizer.addEventListener('keydown', function(e) {
+          if (!isMapVisible()) return;
+          var isSwapped = layout.classList.contains('is-swapped');
+          if (e.key === 'ArrowLeft') {
+            e.preventDefault();
+            applyW(activeFormW + (isSwapped ? -24 : 24), true);
+            scheduleMapSync();
+          } else if (e.key === 'ArrowRight') {
+            e.preventDefault();
+            applyW(activeFormW + (isSwapped ? 24 : -24), true);
+            scheduleMapSync();
+          }
+        });
+
+        window.addEventListener('resize', function() {
+          if (window.innerWidth > 768 && isMapVisible()) {
+            applyW(activeFormW, false);
+          }
+        });
+      }
+
+      return {
+        applySavedPrefForScope: applySavedPrefForScope,
+        syncScopeOnly: syncScopeOnly,
+        ensureMapVisible: function() {
+          if (!activeMapVisible) {
+            renderLayoutState(currentScope, true, activeFormW, true);
+          } else {
+            scheduleMapSync();
+          }
+        }
+      };
+    })();
+
+    // ---- 提交范围（region / country）----------------------------------------------------
+    // 进页时按初始范围加载对应布局偏好；页内切换保持当前视图不动（零跳动），**drawnLayers 一个都不删**。
+    function setScope(mode, useSavedLayoutPref) {
       currentScope = (mode === 'country') ? 'country' : 'region';
       var isCountry = currentScope === 'country';
 
@@ -1352,38 +1488,70 @@
       var nameInput = document.getElementById('region-name');
       if (nameInput) nameInput.placeholder = copy.namePlaceholder;
       var hint = document.getElementById('scope-hint');
-      if (hint) hint.textContent = copy.hint;
+      if (hint) {
+        hint.textContent = copy.hint;
+        hint.hidden = !copy.hint;
+      }
 
       var form = document.getElementById('submit-form');
       if (form) form.classList.toggle('is-country-scope', isCountry);
 
-      var note = document.getElementById('submit-map-note');
-      if (note) {
-        note.hidden = !isCountry;
-        if (isCountry) {
-          note.textContent = drawnLayers.length > 0
-            ? 'No drawing needed for a country-wide guide — your drawing is kept, but won’t be submitted.'
-            : 'No drawing needed for a country-wide guide.';
-        }
+      if (useSavedLayoutPref) {
+        submitLayoutApi.applySavedPrefForScope(currentScope);
+      } else {
+        submitLayoutApi.syncScopeOnly(currentScope);
       }
-
-      if (isCountry && map.pm && map.pm.disableDraw) map.pm.disableDraw();
-      ['dragging', 'touchZoom', 'doubleClickZoom', 'scrollWheelZoom', 'boxZoom', 'keyboard'].forEach(function(h) {
-        if (map && map[h]) {
-          if (isCountry && typeof map[h].disable === 'function') map[h].disable();
-          else if (!isCountry && typeof map[h].enable === 'function') map[h].enable();
-        }
-      });
       renderShapeList();   // 认 currentScope，country 下把自己也藏掉
     }
 
+    // Clear initial no-transition class after first frame so subsequent layout toggles animate smoothly
+    requestAnimationFrame(function() {
+      var sf = document.getElementById('submit-form');
+      if (sf) sf.classList.remove('is-init');
+    });
+
     document.querySelectorAll('.scope-choice__opt input').forEach(function(input) {
-      input.addEventListener('change', function() { setScope(input.value); });
+      input.addEventListener('change', function() { setScope(input.value, false); });
     });
     var initialScope = new URLSearchParams(window.location.search).get('scope') === 'country' ? 'country' : 'region';
     var initialScopeInput = document.querySelector('.scope-choice__opt input[value="' + initialScope + '"]');
     if (initialScopeInput) initialScopeInput.checked = true;
-    setScope(initialScope);
+    setScope(initialScope, true);
+
+    // Auto-growing single-line Name field (no line breaks, always shows full text up to 60 chars)
+    (function initRegionNameField() {
+      var el = document.getElementById('region-name');
+      var countEl = document.getElementById('region-name-count');
+      if (!el) return;
+      var MAX_NAME_LEN = 60;
+
+      function sync() {
+        var val = el.value;
+        if (/[\r\n]/.test(val)) {
+          var pos = el.selectionStart;
+          el.value = val.replace(/[\r\n]+/g, ' ');
+          if (typeof pos === 'number') {
+            try { el.setSelectionRange(pos, pos); } catch (_) {}
+          }
+        }
+        el.style.height = 'auto';
+        el.style.height = Math.max(41, el.scrollHeight + 2) + 'px';
+        if (countEl) {
+          var len = el.value.length;
+          countEl.textContent = len + '/' + MAX_NAME_LEN;
+          countEl.classList.toggle('is-near', len >= 50 && len < MAX_NAME_LEN);
+          countEl.classList.toggle('is-max', len >= MAX_NAME_LEN);
+        }
+      }
+
+      el.addEventListener('keydown', function(e) {
+        if (e.key === 'Enter') e.preventDefault();
+      });
+      el.addEventListener('input', sync);
+      window.addEventListener('resize', sync);
+      window._syncRegionNameUI = sync;
+      sync();
+    })();
 
     // Arrow state helpers (per-layer)
 
@@ -1756,51 +1924,413 @@
     }
     var MAX_POINTS = 3000;
 
-    // Populate country select from /api/countries
+    // Searchable Country Combobox (merges active DB countries + 235-country standard catalog)
     (function() {
-      function populateCountries() {
-        var map = window._countryMap;
-        var select = document.getElementById('region-country');
-        if (!select) return;
+      var select = document.getElementById('region-country');
+      var combo = document.getElementById('country-combo');
+      var input = document.getElementById('country-combo-input');
+      var flagEl = document.getElementById('country-combo-flag');
+      var clearBtn = document.getElementById('country-combo-clear');
+      var toggleBtn = document.getElementById('country-combo-toggle');
+      var menu = document.getElementById('country-combo-list');
+      if (!select || !combo || !input || !menu) return;
 
-        if (!map || Object.keys(map).length === 0) {
-          // Wait for countries to load
-          window.addEventListener('countries-ready', function() {
-            populateCountries();
-          }, { once: true });
+      var allEntries = [];      // [{ id, name, flag, active, sw, ne, searchText }]
+      var entryById = {};
+      var pendingValue = null;
+      var highlightedIndex = -1;
+      var filteredEntries = [];
+      var isOpen = false;
+      var lastFlownId = null;
+      var pendingFlyEntry = null;
+      var pendingFlyForce = false;
+
+      function flyToCountry(entry, force) {
+        if (!entry || !entry.sw || !entry.ne || typeof map === 'undefined' || !map) return;
+        if (!force && typeof drawnLayers !== 'undefined' && drawnLayers.length > 0) return;
+        var container = typeof map.getContainer === 'function' ? map.getContainer() : null;
+        if (!container || container.clientWidth === 0 || container.clientHeight === 0) {
+          pendingFlyEntry = entry;
+          pendingFlyForce = !!force;
+          return;
+        }
+        if (!force && lastFlownId === entry.id) return;
+        lastFlownId = entry.id;
+        pendingFlyEntry = null;
+        pendingFlyForce = false;
+        try {
+          if (typeof map.invalidateSize === 'function') map.invalidateSize(false);
+          map.fitBounds([entry.sw, entry.ne], { padding: [24, 24], maxZoom: 10 });
+        } catch (e) {}
+      }
+
+      window._flushPendingCountryFly = function() {
+        if (pendingFlyEntry) {
+          var next = pendingFlyEntry;
+          var wasForced = pendingFlyForce;
+          pendingFlyEntry = null;
+          pendingFlyForce = false;
+          flyToCountry(next, wasForced);
+        }
+      };
+
+      function updateComboRightSlot() {
+        // Single-slot right control: show × only when open and input has text; otherwise show interactive ▾
+        var showClear = !!(isOpen && input.value.trim().length > 0);
+        if (clearBtn) clearBtn.hidden = !showClear;
+        if (toggleBtn) {
+          toggleBtn.hidden = showClear;
+          toggleBtn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+        }
+      }
+
+      function syncDisplayFromSelect(explicitVal) {
+        if (explicitVal !== undefined) {
+          pendingValue = explicitVal || '';
+          if (entryById[pendingValue] || pendingValue === '') {
+            select.value = pendingValue;
+          }
+        }
+        var val = select.value || '';
+        var entry = entryById[val];
+        if (entry) {
+          input.value = entry.name;
+          if (entry.flag && !entry.noFlag) {
+            flagEl.src = 'https://flagcdn.com/w40/' + entry.flag + '.png';
+            flagEl.hidden = false;
+          } else {
+            flagEl.hidden = true;
+          }
+        } else {
+          input.value = '';
+          flagEl.hidden = true;
+        }
+        updateComboRightSlot();
+      }
+
+      window._syncCountryCombo = syncDisplayFromSelect;
+
+      function openMenu() {
+        isOpen = true;
+        menu.hidden = false;
+        input.setAttribute('aria-expanded', 'true');
+        updateComboRightSlot();
+        renderMenu(input.value === (entryById[select.value] && entryById[select.value].name) ? '' : input.value);
+      }
+
+      function closeMenu() {
+        isOpen = false;
+        menu.hidden = true;
+        input.setAttribute('aria-expanded', 'false');
+        highlightedIndex = -1;
+        syncDisplayFromSelect();
+      }
+
+      function selectEntry(entry) {
+        select.value = entry.id;
+        pendingValue = entry.id;
+        isOpen = false;
+        menu.hidden = true;
+        input.setAttribute('aria-expanded', 'false');
+        syncDisplayFromSelect();
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        select.dispatchEvent(new Event('input', { bubbles: true }));
+        flyToCountry(entry, true);
+      }
+
+      function renderMenu(query) {
+        var q = (query || '').trim().toLowerCase();
+        var activeMatches = [];
+        var newMatches = [];
+        allEntries.forEach(function(e) {
+          if (!q || e.searchText.indexOf(q) !== -1) {
+            if (e.active) activeMatches.push(e);
+            else newMatches.push(e);
+          }
+        });
+        filteredEntries = activeMatches.concat(newMatches);
+        highlightedIndex = filteredEntries.length > 0 ? 0 : -1;
+        menu.innerHTML = '';
+
+        if (filteredEntries.length === 0) {
+          var empty = document.createElement('div');
+          empty.className = 'country-combo__empty';
+          empty.textContent = 'No matching country found';
+          menu.appendChild(empty);
           return;
         }
 
-        // 按国家/区域名称首字母排序（仅保留 active 的）
-        var ids = Object.keys(map).filter(function(id) {
-          return map[id].active;
-        }).sort(function(a, b) {
-          return (map[a].name || '').localeCompare(map[b].name || '');
+        function appendGroup(title, list, startIdx) {
+          if (list.length === 0) return;
+          var hdr = document.createElement('div');
+          hdr.className = 'country-combo__group';
+          hdr.textContent = title;
+          menu.appendChild(hdr);
+
+          list.forEach(function(entry, offset) {
+            var idx = startIdx + offset;
+            var opt = document.createElement('div');
+            opt.className = 'country-combo__option'
+              + (entry.id === select.value ? ' is-selected' : '')
+              + (idx === highlightedIndex ? ' is-highlighted' : '');
+            opt.setAttribute('role', 'option');
+            opt.setAttribute('aria-selected', entry.id === select.value ? 'true' : 'false');
+            opt.dataset.idx = String(idx);
+
+            if (entry.flag && !entry.noFlag) {
+              var img = document.createElement('img');
+              img.className = 'country-combo__opt-flag';
+              img.src = 'https://flagcdn.com/w40/' + entry.flag + '.png';
+              img.alt = '';
+              img.setAttribute('aria-hidden', 'true');
+              img.loading = 'lazy';
+              img.onerror = function() { this.style.display = 'none'; };
+              opt.appendChild(img);
+            }
+            var label = document.createElement('span');
+            label.className = 'country-combo__opt-name';
+            label.textContent = entry.name;
+            opt.appendChild(label);
+
+            if (!entry.active) {
+              var badge = document.createElement('span');
+              badge.className = 'country-combo__opt-badge';
+              badge.textContent = 'New';
+              opt.appendChild(badge);
+            }
+
+            opt.addEventListener('mousedown', function(ev) {
+              ev.preventDefault();
+              selectEntry(entry);
+            });
+            menu.appendChild(opt);
+          });
+        }
+
+        appendGroup('Active on GeoGuide', activeMatches, 0);
+        appendGroup('More Countries & Regions', newMatches, activeMatches.length);
+      }
+
+      function updateHighlight(nextIdx) {
+        if (filteredEntries.length === 0) return;
+        highlightedIndex = (nextIdx + filteredEntries.length) % filteredEntries.length;
+        var opts = menu.querySelectorAll('.country-combo__option');
+        opts.forEach(function(el) {
+          var isHi = parseInt(el.dataset.idx, 10) === highlightedIndex;
+          el.classList.toggle('is-highlighted', isHi);
+          if (isHi) el.scrollIntoView({ block: 'nearest' });
+        });
+      }
+
+      input.addEventListener('focus', function() {
+        openMenu();
+        input.select();
+      });
+      input.addEventListener('input', function() {
+        var rawVal = input.value;
+        var trimmed = rawVal.trim();
+        var curEntry = select.value ? entryById[select.value] : null;
+        if (!trimmed) {
+          if (select.value !== '' || pendingValue) {
+            select.value = '';
+            pendingValue = '';
+            lastFlownId = null;
+            pendingFlyEntry = null;
+            pendingFlyForce = false;
+            select.dispatchEvent(new Event('change', { bubbles: true }));
+          }
+          flagEl.hidden = true;
+        } else if (!curEntry || rawVal !== curEntry.name) {
+          flagEl.hidden = true;
+        }
+        if (!isOpen) {
+          isOpen = true;
+          menu.hidden = false;
+          input.setAttribute('aria-expanded', 'true');
+        }
+        updateComboRightSlot();
+        renderMenu(input.value);
+      });
+      if (toggleBtn) {
+        toggleBtn.addEventListener('mousedown', function(e) {
+          e.preventDefault();
+          if (isOpen) {
+            closeMenu();
+          } else {
+            input.focus();
+            if (!isOpen) openMenu();
+          }
+        });
+      }
+      input.addEventListener('keydown', function(e) {
+        if (!isOpen && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+          e.preventDefault();
+          openMenu();
+          return;
+        }
+        if (!isOpen) return;
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          updateHighlight(highlightedIndex + 1);
+        } else if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          updateHighlight(highlightedIndex - 1);
+        } else if (e.key === 'Enter') {
+          if (e.isComposing || e.keyCode === 229) return;
+          if (highlightedIndex >= 0 && filteredEntries[highlightedIndex]) {
+            e.preventDefault();
+            selectEntry(filteredEntries[highlightedIndex]);
+          }
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          closeMenu();
+        }
+      });
+      clearBtn.addEventListener('mousedown', function(e) {
+        e.preventDefault();
+        select.value = '';
+        pendingValue = '';
+        lastFlownId = null;
+        input.value = '';
+        flagEl.hidden = true;
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        openMenu();
+        updateComboRightSlot();
+        input.focus();
+      });
+      document.addEventListener('click', function(e) {
+        if (isOpen && !combo.contains(e.target)) closeMenu();
+      });
+
+      function rebuildEntries(dbMap, catalog) {
+        var activeMap = dbMap || {};
+        var cat = catalog || {};
+        var aka = cat._aka || {};
+        var aliasByCanonical = {};
+        Object.keys(aka).forEach(function(al) {
+          var target = aka[al];
+          (aliasByCanonical[target] = aliasByCanonical[target] || []).push(al);
         });
 
-        ids.forEach(function(id) {
-          var c = map[id];
+        var seenFlags = {};
+        var entries = [];
+        entryById = {};
+
+        var territoryLabels = window.GEOGUIDE_TERRITORY_LABELS || {};
+
+        // 1. Active DB countries first
+        Object.keys(activeMap).filter(function(id) {
+          return activeMap[id] && activeMap[id].active;
+        }).sort(function(a, b) {
+          return (activeMap[a].name || '').localeCompare(activeMap[b].name || '');
+        }).forEach(function(id) {
+          var c = activeMap[id];
+          var extraAliases = aliasByCanonical[id] || (aka[id] ? [aka[id]] : []);
+          var ov = c.flag ? territoryLabels[c.flag.toLowerCase()] : null;
+          var displayName = (ov && ov.name) || c.name || id;
+          var catHit = cat[id] || (aka[id] && cat[aka[id]]) || null;
+          var swBounds = (Array.isArray(c.bounds_sw) && c.bounds_sw.length === 2) ? c.bounds_sw : (catHit && catHit.sw || null);
+          var neBounds = (Array.isArray(c.bounds_ne) && c.bounds_ne.length === 2) ? c.bounds_ne : (catHit && catHit.ne || null);
+          var e = {
+            id: id,
+            name: displayName,
+            flag: c.flag || '',
+            noFlag: !!(ov && ov.noFlag),
+            active: true,
+            sw: swBounds,
+            ne: neBounds,
+            searchText: [id, displayName, c.name || '', c.flag || ''].concat(extraAliases).join(' ').toLowerCase()
+          };
+          entries.push(e);
+          entryById[id] = e;
+          if (c.flag) seenFlags[c.flag.toLowerCase()] = id;
+        });
+
+        // 2. Remaining standard entries from country-prefill.json
+        Object.keys(cat).filter(function(id) {
+          if (id === '_aka' || entryById[id]) return false;
+          var item = cat[id];
+          if (!item || !item.name) return false;
+          // Skip if an active DB row already covers this canonical country via alias (e.g. legacy `turkey` vs `turkiye`)
+          var aliases = aliasByCanonical[id] || [];
+          for (var i = 0; i < aliases.length; i++) {
+            if (entryById[aliases[i]]) return false;
+          }
+          if (item.flag && seenFlags[item.flag.toLowerCase()]) return false;
+          return true;
+        }).sort(function(a, b) {
+          return (cat[a].name || '').localeCompare(cat[b].name || '');
+        }).forEach(function(id) {
+          var item = cat[id];
+          var extraAliases = aliasByCanonical[id] || [];
+          var ov = item.flag ? territoryLabels[item.flag.toLowerCase()] : null;
+          var displayName = (ov && ov.name) || item.name;
+          var e = {
+            id: id,
+            name: displayName,
+            flag: item.flag || '',
+            noFlag: !!(item.noFlag || (ov && ov.noFlag)),
+            active: false,
+            sw: item.sw || null,
+            ne: item.ne || null,
+            searchText: [id, displayName, item.name, item.flag || ''].concat(extraAliases).join(' ').toLowerCase()
+          };
+          entries.push(e);
+          entryById[id] = e;
+        });
+
+        allEntries = entries;
+
+        // Rebuild backing <select> options so existing code reading select.value / options works seamlessly
+        var prevVal = pendingValue || select.value || '';
+        select.innerHTML = '<option value="">--Select country/region--</option>';
+        entries.forEach(function(e) {
           var opt = document.createElement('option');
-          opt.value = id;
-          opt.textContent = c.name;
+          opt.value = e.id;
+          opt.textContent = e.name;
           select.appendChild(opt);
         });
 
-        // 底部追加提案选项
-        var proposeOpt = document.createElement('option');
-        proposeOpt.value = '__propose__';
-        proposeOpt.textContent = '+ Don’t see your country? Propose it...';
-        select.appendChild(proposeOpt);
-
-        // ?country= 预选 —— 提交页第一次支持国家预选，落点是 explore 上「这个国家还没有
-        // meta，来写一个」那条鼓励链接。只在选择框还空着时生效，所以编辑态（?edit= 的
-        // 预填会先把值设好）不会被它顶掉。
-        if (!select.value) {
-          var wanted = new URLSearchParams(window.location.search).get('country');
-          if (wanted && ids.indexOf(wanted) !== -1) select.value = wanted;
+        // Apply pending value (edit prefill / draft) or ?country= URL param
+        var wanted = prevVal || new URLSearchParams(window.location.search).get('country') || '';
+        if (wanted) {
+          var wantedLower = wanted.toLowerCase();
+          var resolvedId = entryById[wantedLower] ? wantedLower : null;
+          if (!resolvedId && aka[wantedLower] && entryById[aka[wantedLower]]) {
+            resolvedId = aka[wantedLower];
+          }
+          if (!resolvedId && typeof window._lookupCountryCatalog === 'function') {
+            var hit = window._lookupCountryCatalog(wantedLower, cat);
+            if (hit) {
+              if (entryById[hit.id]) resolvedId = hit.id;
+              else if (hit.flag && seenFlags[hit.flag.toLowerCase()]) resolvedId = seenFlags[hit.flag.toLowerCase()];
+            }
+          }
+          if (resolvedId) {
+            select.value = resolvedId;
+            if (!prevVal && new URLSearchParams(window.location.search).get('country')) {
+              flyToCountry(entryById[resolvedId]);
+            }
+          }
         }
+        syncDisplayFromSelect();
       }
-      populateCountries();
+
+      var catalogPromise = (typeof window._loadCountryCatalog === 'function')
+        ? window._loadCountryCatalog()
+        : fetch('/data/country-prefill.json').then(function(r) { return r.ok ? r.json() : {}; }).catch(function() { return {}; });
+
+      function initCountries() {
+        var dbMap = window._countryMap;
+        catalogPromise.then(function(cat) {
+          rebuildEntries(dbMap || window._countryMap || {}, cat);
+        });
+      }
+
+      initCountries();
+      window.addEventListener('countries-ready', function() {
+        initCountries();
+      });
     })();
 
     // Tag selector logic
@@ -2103,8 +2633,7 @@
       });
     }
 
-    fetch('/api/tags')
-      .then(function(r) { return r.json(); })
+    (window.__submitTagsPromise || fetch('/api/tags').then(function(r) { return r.json(); }))
       .then(function(data) {
         if (!data || !data.categories) return;
         var catSelect = document.getElementById('tag-category-select');
@@ -2246,11 +2775,38 @@
       });
     });
 
-    document.getElementById('toggle-propose').addEventListener('click', function() {
-      var el = document.getElementById('propose-tags');
-      el.hidden = !el.hidden;
-      this.textContent = el.hidden ? '+ Propose new tags' : '- Hide proposal';
-    });
+    (function initProposeTagsPopover() {
+      var anchor = document.getElementById('propose-tags-anchor');
+      var trigger = document.getElementById('toggle-propose');
+      var popover = document.getElementById('propose-tags');
+      if (!anchor || !trigger || !popover) return;
+
+      function setOpen(open) {
+        popover.hidden = !open;
+        trigger.setAttribute('aria-expanded', open ? 'true' : 'false');
+        if (open) {
+          var inp = document.getElementById('proposed-tag-names');
+          if (inp) inp.focus();
+        }
+      }
+
+      trigger.addEventListener('click', function() {
+        setOpen(popover.hidden);
+      });
+
+      document.addEventListener('click', function(e) {
+        if (!popover.hidden && !anchor.contains(e.target)) {
+          setOpen(false);
+        }
+      });
+
+      document.addEventListener('keydown', function(e) {
+        if (e.key === 'Escape' && !popover.hidden) {
+          setOpen(false);
+          trigger.focus();
+        }
+      });
+    })();
 
     document.getElementById('add-proposed').addEventListener('click', function() {
       var namesInput = document.getElementById('proposed-tag-names').value.trim();
@@ -2347,6 +2903,21 @@
       var statusEl = row.querySelector('.link-row__status');
       var errorEl = row.querySelector('.link-row__error');
 
+      // Re-show anchored error popover on hover/click/focus of ✗ badge; hide on typing
+      input.addEventListener('input', function() {
+        input.classList.remove('is-invalid');
+        if (errorEl) errorEl.classList.remove('is-visible');
+      });
+      function peekError() {
+        if (errorEl && errorEl.textContent) errorEl.classList.add('is-visible');
+      }
+      statusEl.addEventListener('mouseenter', peekError);
+      statusEl.addEventListener('focus', peekError);
+      statusEl.addEventListener('click', function(e) {
+        e.stopPropagation();
+        peekError();
+      });
+
       // Resolve on blur (read data-index dynamically to avoid stale closure)
       input.addEventListener('blur', function() {
         var currentIdx = parseInt(row.dataset.index);
@@ -2362,16 +2933,39 @@
       return row;
     }
 
+    // Dismiss any open field validation popovers on outside click or Escape (zero layout shift)
+    document.addEventListener('click', function(e) {
+      var now = Date.now();
+      document.querySelectorAll('.link-row__error.is-visible').forEach(function(el) {
+        if (el._shownAt && (now - el._shownAt) < 250) return;
+        var host = el.parentElement;
+        if (!host || !host.contains(e.target)) el.classList.remove('is-visible');
+      });
+    });
+    document.addEventListener('keydown', function(e) {
+      if (e.key !== 'Escape') return;
+      document.querySelectorAll('.link-row__error.is-visible').forEach(function(el) {
+        el.classList.remove('is-visible');
+      });
+    });
+
     function resolveLinkRow(index, url, statusEl) {
       var row = statusEl.parentElement;
+      var inputEl = row && row.querySelector('.link-row__input');
       var errorEl = row && row.querySelector('.link-row__error');
       var stateObj = linkResolveStates[index];
 
       function showError(msg) {
-        if (errorEl) { errorEl.textContent = msg; errorEl.style.display = 'block'; }
+        if (inputEl) inputEl.classList.add('is-invalid');
+        statusEl.title = msg || '';
+        statusEl.tabIndex = 0;
+        if (errorEl) { errorEl.textContent = msg; errorEl._shownAt = Date.now(); errorEl.classList.add('is-visible'); }
       }
       function clearError() {
-        if (errorEl) { errorEl.textContent = ''; errorEl.style.display = 'none'; }
+        if (inputEl) inputEl.classList.remove('is-invalid');
+        statusEl.title = '';
+        statusEl.removeAttribute('tabindex');
+        if (errorEl) { errorEl.textContent = ''; errorEl.classList.remove('is-visible'); }
       }
 
       if (!stateObj || stateObj._active === false) return;
@@ -2510,8 +3104,10 @@
     var SOURCE_PICKER = {
       plonkit:  { label: 'Plonk It', example: 'https://www.plonkit.net/*/*' },
       rmrg:     { label: 'RMRG',     example: 'https://rmrg.me/*' },
-      geohints: { label: 'GeoHints', example: 'https://geohints.com/meta/*' },
-      // 第四条需求没给过格式，用 RFC 2606 保留域占位，不冒充任何真实站点
+      bilibili: { label: 'Bilibili', example: 'https://www.bilibili.com/video/BV...' },
+      youtube:  { label: 'YouTube',  example: 'https://www.youtube.com/watch?v=...' },
+      google:   { label: 'Google',   example: 'https://docs.google.com/document/d/... or drive.google.com/file/d/...' },
+      discord:  { label: 'Discord',  example: 'https://discord.com/channels/.../.../...' },
       other:    { label: 'Source',   example: 'https://example.com/*' }
     };
     var MAX_SOURCE_URL_LENGTH = 300; // 与 api/_lib/source.js 的 MAX_SOURCE_URL_LENGTH 一致
@@ -2521,64 +3117,120 @@
       return chip ? chip.getAttribute('data-source') : '';
     }
 
+    function isBareHttpsRoot(url) {
+      return /^https:\/\/([a-z0-9-]+\.)+[a-z]{2,}\/?$/i.test(url || '');
+    }
+
     function sourceErrorFor(type, url) {
       var meta = SOURCE_PICKER[type];
       if (!meta) return 'Unknown source type.';
       if (!url) return 'Paste the ' + meta.label + ' link, or click the chip again to deselect.';
       if (url.length > MAX_SOURCE_URL_LENGTH) return 'Source link is too long (max ' + MAX_SOURCE_URL_LENGTH + ' characters).';
+      if (/^http:\/\//i.test(url)) return 'Source link must start with https://.';
       // 前后端同一套规则，只判域名 + 路径非空，不判路径内容
       if (!SOURCE_RULES[type] || !SOURCE_RULES[type].test(url)) {
+        if (isBareHttpsRoot(url)) {
+          return 'Please link to a specific page, not just a homepage. Example: ' + meta.example;
+        }
         return 'That is not a ' + meta.label + ' link. Example: ' + meta.example;
       }
       return '';
     }
 
     function setSourceFeedback(ok, msg) {
+      var inputEl = document.getElementById('source-url');
       var statusEl = document.getElementById('source-status');
       var errorEl = document.getElementById('source-error');
       if (!statusEl || !errorEl) return;
+      if (inputEl) inputEl.classList.toggle('is-invalid', !ok);
       statusEl.className = 'link-row__status ' + (ok ? 'is-resolved' : 'is-failed');
       statusEl.textContent = ok ? '✓' : '✗';
+      statusEl.title = ok ? '' : (msg || '');
+      if (ok) statusEl.removeAttribute('tabindex');
+      else statusEl.tabIndex = 0;
       errorEl.textContent = ok ? '' : (msg || '');
-      errorEl.style.display = (!ok && msg) ? 'block' : 'none';
+      if (!ok && !!msg) errorEl._shownAt = Date.now();
+      errorEl.classList.toggle('is-visible', !ok && !!msg);
     }
 
     function clearSourceFeedback() {
+      var inputEl = document.getElementById('source-url');
       var statusEl = document.getElementById('source-status');
       var errorEl = document.getElementById('source-error');
-      if (statusEl) { statusEl.className = 'link-row__status'; statusEl.textContent = ''; }
-      if (errorEl) { errorEl.textContent = ''; errorEl.style.display = 'none'; }
+      if (inputEl) inputEl.classList.remove('is-invalid');
+      if (statusEl) {
+        statusEl.className = 'link-row__status';
+        statusEl.textContent = '';
+        statusEl.title = '';
+        statusEl.removeAttribute('tabindex');
+      }
+      if (errorEl) { errorEl.textContent = ''; errorEl.classList.remove('is-visible'); }
     }
 
-    function validateSourceInput() {
-      var type = getSelectedSourceType();
-      if (!type) { clearSourceFeedback(); return true; }
-      var url = document.getElementById('source-url').value.trim();
-      var err = sourceErrorFor(type, url);
-      setSourceFeedback(!err, err);
-      return !err;
-    }
+    var SOURCE_DEFAULT_PLACEHOLDER = 'Paste a guide link, or pick a source above...';
+    var sourceAutoSelected = false;
 
-    // 把选择器重置/回填到 (type, url)。type 不合法或为空即视为未标注，收起输入框。
-    function applySource(type, url) {
+    function setSelectedSourceChip(type) {
       var known = !!(type && SOURCE_PICKER[type]);
       document.querySelectorAll('#source-chips .source-chip').forEach(function(chip) {
         var on = known && chip.getAttribute('data-source') === type;
         chip.setAttribute('aria-pressed', on ? 'true' : 'false');
       });
-      var wrap = document.getElementById('source-url-wrap');
+    }
+
+    function detectSourceTypeFromUrl(url) {
+      if (!url || typeof SOURCE_RULES !== 'object') return '';
+      var order = ['plonkit', 'rmrg', 'bilibili', 'youtube', 'google', 'discord'];
+      for (var i = 0; i < order.length; i++) {
+        var k = order[i];
+        if (SOURCE_RULES[k] && SOURCE_RULES[k].test(url)) return k;
+      }
+      if (SOURCE_RULES.other && SOURCE_RULES.other.test(url)) return 'other';
+      return '';
+    }
+
+    function validateSourceInput() {
       var input = document.getElementById('source-url');
-      if (!wrap || !input) return;
-      input.value = known ? (url || '') : '';
-      wrap.hidden = !known;
-      if (known) {
-        input.placeholder = SOURCE_PICKER[type].example;
-        if (input.value.trim()) {
-          var err = sourceErrorFor(type, input.value.trim());
-          setSourceFeedback(!err, err);
+      var url = input ? input.value.trim() : '';
+      var type = getSelectedSourceType();
+      if (!type && !url) { clearSourceFeedback(); return true; }
+      if (!type && url) {
+        var detected = detectSourceTypeFromUrl(url);
+        if (detected) {
+          sourceAutoSelected = true;
+          setSelectedSourceChip(detected);
+          if (input) input.placeholder = SOURCE_PICKER[detected].example;
+          type = detected;
         } else {
-          clearSourceFeedback();
+          if (isBareHttpsRoot(url)) {
+            setSourceFeedback(false, 'Please link to a specific page, not just a homepage (e.g. https://example.com/guide).');
+          } else if (/^http:\/\//i.test(url)) {
+            setSourceFeedback(false, 'Source link must start with https://.');
+          } else {
+            setSourceFeedback(false, 'Enter a valid https:// page link, or leave empty.');
+          }
+          return false;
         }
+      }
+      var err = sourceErrorFor(type, url);
+      setSourceFeedback(!err, err);
+      return !err;
+    }
+
+    // 把选择器重置/回填到 (type, url)。历史 geohints 编辑时平滑落到 other 保留原链接。
+    // URL 输入框常驻不隐藏（0px 跳动）；点击 chip 切 placeholder，再点取消选中并清空。
+    function applySource(type, url) {
+      if (type === 'geohints') type = 'other';
+      var known = !!(type && SOURCE_PICKER[type]);
+      sourceAutoSelected = false;
+      setSelectedSourceChip(known ? type : '');
+      var input = document.getElementById('source-url');
+      if (!input) return;
+      input.value = known ? (url || '') : '';
+      input.placeholder = known ? SOURCE_PICKER[type].example : SOURCE_DEFAULT_PLACEHOLDER;
+      if (known && input.value.trim()) {
+        var err = sourceErrorFor(type, input.value.trim());
+        setSourceFeedback(!err, err);
       } else {
         clearSourceFeedback();
       }
@@ -2587,20 +3239,90 @@
     (function initSourcePicker() {
       var chips = document.querySelectorAll('#source-chips .source-chip');
       if (!chips.length) return;
+      var input = document.getElementById('source-url');
       chips.forEach(function(chip) {
+        // Prevent mousedown from stealing focus off #source-url and flashing an empty-URL blur error before click runs
+        chip.addEventListener('mousedown', function(e) {
+          e.preventDefault();
+        });
         chip.addEventListener('click', function() {
-          // 再点同一个 chip = 取消选中并收起文本框
+          // 再点同一个 chip = 取消选中并清空输入框（输入框本身保持常驻，页面不跳动）
           if (chip.getAttribute('aria-pressed') === 'true') {
             applySource('', '');
+            if (input && document.activeElement === input) input.blur();
             return;
           }
-          applySource(chip.getAttribute('data-source'), '');
+          var existingUrl = input ? input.value.trim() : '';
+          applySource(chip.getAttribute('data-source'), existingUrl);
+          if (input && !existingUrl) input.focus({ preventScroll: true });
         });
       });
-      var input = document.getElementById('source-url');
       if (input) {
-        input.addEventListener('blur', function() { validateSourceInput(); });
-        input.addEventListener('input', function() { clearSourceFeedback(); });
+        input.addEventListener('blur', function(e) {
+          var next = e && e.relatedTarget;
+          if (next && next.closest && next.closest('#source-chips')) return;
+          validateSourceInput();
+        });
+        input.addEventListener('input', function() {
+          clearSourceFeedback();
+          var url = input.value.trim();
+          var curType = getSelectedSourceType();
+          if (!url) {
+            if (sourceAutoSelected) {
+              sourceAutoSelected = false;
+              setSelectedSourceChip('');
+              input.placeholder = SOURCE_DEFAULT_PLACEHOLDER;
+            }
+            return;
+          }
+          if (!curType || sourceAutoSelected) {
+            var detected = detectSourceTypeFromUrl(url);
+            if (detected) {
+              sourceAutoSelected = true;
+              setSelectedSourceChip(detected);
+              input.placeholder = SOURCE_PICKER[detected].example;
+            } else if (sourceAutoSelected) {
+              sourceAutoSelected = false;
+              setSelectedSourceChip('');
+              input.placeholder = SOURCE_DEFAULT_PLACEHOLDER;
+            }
+          }
+        });
+      }
+      var statusEl = document.getElementById('source-status');
+      var errorEl = document.getElementById('source-error');
+      if (statusEl && errorEl) {
+        function peekSourceErr() {
+          if (errorEl.textContent) errorEl.classList.add('is-visible');
+        }
+        statusEl.addEventListener('mouseenter', peekSourceErr);
+        statusEl.addEventListener('focus', peekSourceErr);
+        statusEl.addEventListener('click', function(e) {
+          e.stopPropagation();
+          peekSourceErr();
+        });
+      }
+      // Source (optional) "i" info popover — reusing homepage Contributors pattern
+      var infoBtn = document.getElementById('source-info-btn');
+      var infoPanel = document.getElementById('source-info-panel');
+      if (infoBtn && infoPanel) {
+        function setInfoOpen(open) {
+          infoPanel.hidden = !open;
+          infoBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        }
+        infoBtn.addEventListener('click', function(e) {
+          e.stopPropagation();
+          setInfoOpen(infoPanel.hidden);
+        });
+        document.addEventListener('click', function(e) {
+          if (infoPanel.hidden) return;
+          if (!infoBtn.contains(e.target) && !infoPanel.contains(e.target)) setInfoOpen(false);
+        });
+        document.addEventListener('keydown', function(e) {
+          if (e.key !== 'Escape' || infoPanel.hidden) return;
+          setInfoOpen(false);
+          infoBtn.focus();
+        });
       }
     })();
 
@@ -2796,7 +3518,10 @@
             modalMessage = 'Your modification has been submitted for review. The original version remains visible until approved.';
           } else {
             modalTitle = 'Submission Received';
-            modalMessage = 'Submitted successfully! Your entry is now pending review and will appear on the map once approved.';
+            var isUnlockingNew = !(window._countryMap && window._countryMap[countryId] && (window._countryMap[countryId].region_count || 0) > 0);
+            modalMessage = isUnlockingNew
+              ? 'Submitted successfully! Your entry is pending review — once approved, it will unlock on GeoGuide.'
+              : 'Submitted successfully! Your entry is now pending review and will appear on the map once approved.';
           }
           // Snapshot entry & country name before resetting the form
           var submittedName = name;
@@ -2822,9 +3547,11 @@
           delete btn.dataset.wasHidden;
           if (window.__enableCreateDraft) window.__enableCreateDraft();
           document.getElementById('region-name').value = '';
+          if (typeof window._syncRegionNameUI === 'function') window._syncRegionNameUI();
           document.getElementById('region-desc').value = '';
           document.getElementById('region-detail-desc').value = '';
           document.getElementById('region-country').value = '';
+          if (typeof window._syncCountryCombo === 'function') window._syncCountryCombo('');
           if (typeof hideCountryPromptToast === 'function') hideCountryPromptToast();
           // Clear link rows
           var linkContainer = document.getElementById('link-inputs');
@@ -2983,9 +3710,11 @@
 
             // Pre-fill form fields
             document.getElementById('region-name').value = existing.name || '';
+            if (typeof window._syncRegionNameUI === 'function') window._syncRegionNameUI();
             document.getElementById('region-desc').value = existing.description || '';
             document.getElementById('region-detail-desc').value = existing.detailed_description || '';
             document.getElementById('region-country').value = existing.country_id || 'south-africa';
+            if (typeof window._syncCountryCombo === 'function') window._syncCountryCombo(existing.country_id || 'south-africa');
 
             // 范围**创建后不可变** → 编辑态只读展示：radio 禁用，服务端也会拒收 PATCH 里的 scope。
             // 不清空任何已画的形状 —— 切模式那套隐藏逻辑在这里同样适用（国家范围本来就没几何）。
@@ -2994,7 +3723,10 @@
             if (scopeInput) scopeInput.checked = true;
             document.querySelectorAll('.scope-choice__opt input').forEach(function(inp) { inp.disabled = true; });
             var scopeHintEl = document.getElementById('scope-hint');
-            if (scopeHintEl) scopeHintEl.textContent += ' Scope can’t be changed after submission.';
+            if (scopeHintEl) {
+              scopeHintEl.textContent = 'Scope can’t be changed after submission.';
+              scopeHintEl.hidden = false;
+            }
 
             // Restore the optional source attribution (''/missing = not attributed)
             applySource(existing.source_type || '', existing.source_url || '');
@@ -3124,10 +3856,18 @@
     window._authReady.then(function(user) {
       if (!user) {
         document.getElementById('submit-form').style.display = 'none';
-        document.getElementById('login-gate').style.display = 'block';
+        var gate = document.getElementById('login-gate');
+        var gateLink = gate && gate.querySelector('a[href*="/api/auth"]');
+        if (gateLink && typeof window.buildLoginUrl === 'function') {
+          gateLink.href = window.buildLoginUrl(window.location.pathname + window.location.search, '/');
+        }
+        gate.style.display = 'block';
       } else {
         document.getElementById('submit-form').style.display = 'block';
         map.invalidateSize();
+        if (typeof window._flushPendingCountryFly === 'function') {
+          window._flushPendingCountryFly();
+        }
 
         // Show "reuse last geometry" if a saved geometry exists (not in edit mode)
         var urlParams = new URLSearchParams(window.location.search);
@@ -3258,17 +3998,40 @@
   })();
   </script>
   <script>
-  // Auto-save draft to localStorage (500ms debounce)
+  // Auto-save draft to localStorage (500ms debounce, isolated per scope: region vs country)
   (function() {
-    var draftKey = null;
+    var draftUserId = null;
     var saveTimer = null;
 
-    function getDraftKey(userId) {
-      return 'geoguide_draft_' + userId;
+    function getDraftKey(userId, scope) {
+      if (!userId) return null;
+      var sc = (scope === 'country') ? 'country' : 'region';
+      return 'geoguide_draft_' + userId + '_' + sc;
+    }
+
+    // One-time migration from legacy single key `geoguide_draft_<userId>` into per-scope slot
+    function migrateLegacyDraft(userId) {
+      if (!userId) return;
+      var legacyKey = 'geoguide_draft_' + userId;
+      try {
+        var raw = localStorage.getItem(legacyKey);
+        if (!raw) return;
+        var parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          var targetScope = (parsed.scope === 'country') ? 'country' : 'region';
+          var targetKey = getDraftKey(userId, targetScope);
+          if (targetKey && !localStorage.getItem(targetKey)) {
+            localStorage.setItem(targetKey, raw);
+          }
+        }
+        localStorage.removeItem(legacyKey);
+      } catch (_) {}
     }
 
     function saveDraft() {
-      if (!draftKey) return;
+      var key = getDraftKey(draftUserId, currentScope);
+      if (!key) return;
+      var isCountry = currentScope === 'country';
       // Skip empty drafts to avoid showing restore bar after successful submit
       var hasContent = document.getElementById('region-name').value.trim()
         || document.getElementById('region-desc').value.trim()
@@ -3278,7 +4041,7 @@
           for (var i = 0; i < inputs.length; i++) { if (inputs[i].value.trim()) return true; }
           return false;
         })()
-        || drawnLayers.length > 0
+        || (!isCountry && drawnLayers.length > 0)
         || selectedTags.length > 0
         || getSelectedSourceType();
       if (!hasContent) return;
@@ -3287,8 +4050,6 @@
         description: document.getElementById('region-desc').value,
         detailed_description: document.getElementById('region-detail-desc').value,
         country_id: document.getElementById('region-country').value,
-        // 范围要存进草稿，否则恢复一个「整个国家」的草稿会退回 region 模式，
-        // 再提交时就会因为"没画东西"被拦。
         scope: currentScope,
         source_type: getSelectedSourceType(),
         source_url: getSelectedSourceType() ? document.getElementById('source-url').value.trim() : '',
@@ -3301,7 +4062,7 @@
         tags: selectedTags.slice(),
         proposedTags: proposedTags.slice(),
         geojson: (function() {
-          if (drawnLayers.length === 0) return null;
+          if (isCountry || drawnLayers.length === 0) return null;
           return drawnLayers.map(function(layer) {
             var raw = layer.toGeoJSON();
             var geom;
@@ -3321,7 +4082,9 @@
         })(),
       };
       try {
-        localStorage.setItem(draftKey, JSON.stringify(draft));
+        localStorage.setItem(key, JSON.stringify(draft));
+        var staleBar = document.getElementById('draft-restore-bar');
+        if (staleBar) staleBar.remove();
       } catch(e) { /* storage full or disabled */ }
     }
 
@@ -3330,10 +4093,11 @@
       saveTimer = setTimeout(saveDraft, 500);
     }
 
-    function clearDraft() {
+    function clearDraft(scopeOverride) {
       if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
-      if (draftKey) {
-        try { localStorage.removeItem(draftKey); } catch(e) { /* ok */ }
+      var key = getDraftKey(draftUserId, scopeOverride || currentScope);
+      if (key) {
+        try { localStorage.removeItem(key); } catch(e) { /* ok */ }
       }
     }
 
@@ -3346,38 +4110,51 @@
       var urlParams = new URLSearchParams(window.location.search);
       var isEditMode = !!urlParams.get('edit');
       window.__enableCreateDraft = function() {
-        draftKey = getDraftKey(user.id);
+        draftUserId = user.id;
       };
 
       // Do not overwrite create-mode draft while in ?edit= mode
       if (!isEditMode) {
-        draftKey = getDraftKey(user.id);
+        draftUserId = user.id;
+        migrateLegacyDraft(user.id);
+        var entryScope = (currentScope === 'country') ? 'country' : 'region';
+        var entryDraftKey = getDraftKey(user.id, entryScope);
         try {
-          var saved = localStorage.getItem(draftKey);
+          var saved = entryDraftKey ? localStorage.getItem(entryDraftKey) : null;
           if (saved) {
             var draft = JSON.parse(saved);
-            if (draft && typeof draft === 'object') {
-            // Show restore bar
+            var draftScope = (draft && draft.scope === 'country') ? 'country' : 'region';
+            if (draft && typeof draft === 'object' && draftScope === entryScope) {
+            var closeIconSvg = (window.GeoUI && window.GeoUI.toastCloseSvg)
+              || '<svg class="gg-toast__close-svg" width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false"><g class="gg-toast__close-arcs" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M12 2 A10 10 0 0 1 22 12"/><path d="M12 22 A10 10 0 0 1 2 12"/></g><g class="gg-toast__close-x" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="15.5" y1="8.5" x2="8.5" y2="15.5"/><line x1="8.5" y1="8.5" x2="15.5" y2="15.5"/></g></svg>';
+            // Show zero-jump floating restore toast anchored at the bottom of the editing area
             var bar = document.createElement('div');
             bar.id = 'draft-restore-bar';
-            bar.className = 'draft-restore-bar';
-            bar.innerHTML = '<span class="draft-restore-bar__text">You have an unsaved draft.</span>'
-              + '<span>'
-              + '<button id="draft-restore-btn" class="modal-btn btn-draft--restore">Restore</button>'
-              + '<button id="draft-discard-btn" class="modal-btn modal-btn--ghost">Discard</button>'
-              + '</span>';
-            var form = document.querySelector('.submit-layout__form');
-            form.insertBefore(bar, form.firstChild);
+            bar.className = 'draft-float-anchor';
+            bar.innerHTML = '<div class="gg-toast gg-toast--default draft-float toast--visible" role="status">'
+              + '<span class="gg-toast__text">Unsaved draft found.</span>'
+              + '<div class="gg-toast__actions">'
+              + '<button type="button" id="draft-restore-btn" class="toast-btn toast-btn--primary">Restore</button>'
+              + '<button type="button" id="draft-discard-btn" class="toast-btn toast-btn--secondary">Discard</button>'
+              + '</div>'
+              + '<button type="button" id="draft-close-btn" class="gg-toast__close" aria-label="Dismiss">' + closeIconSvg + '</button>'
+              + '</div>';
+            var formPane = document.querySelector('.submit-layout__form');
+            if (formPane) formPane.appendChild(bar);
+
+            var closeDraftBtn = document.getElementById('draft-close-btn');
+            if (closeDraftBtn) {
+              closeDraftBtn.addEventListener('click', function() { bar.remove(); });
+            }
 
             document.getElementById('draft-restore-btn').addEventListener('click', function() {
               document.getElementById('region-name').value = draft.name || '';
+              if (typeof window._syncRegionNameUI === 'function') window._syncRegionNameUI();
               document.getElementById('region-desc').value = draft.description || '';
               document.getElementById('region-detail-desc').value = draft.detailed_description || '';
               document.getElementById('region-country').value = draft.country_id || 'south-africa';
-              // 范围先于几何恢复：setScope 会调整标签文案、置灰遮罩与形状列表，
-              // 放在几何恢复之前，后面那段落库形状的代码才落在正确的模式下。
-              // 老草稿没有 scope 字段 → 落回 'region'，与它们被创建时的行为一致。
-              setScope(draft.scope === 'country' ? 'country' : 'region');
+              if (typeof window._syncCountryCombo === 'function') window._syncCountryCombo(draft.country_id || 'south-africa');
+              setScope(entryScope, false);
               var scopeInput = document.querySelector('.scope-choice__opt input[value="' + currentScope + '"]');
               if (scopeInput) scopeInput.checked = true;
               // Restore the optional source attribution
@@ -3409,7 +4186,7 @@
                 proposedTags = draft.proposedTags.slice();
                 updateProposedDisplay();
               }
-              if (draft.geojson && Array.isArray(draft.geojson) && draft.geojson.length > 0) {
+              if (entryScope === 'region' && draft.geojson && Array.isArray(draft.geojson) && draft.geojson.length > 0) {
                 drawnLayers = [];
                 arrowStates.clear();
 
@@ -3441,10 +4218,17 @@
                     for (var i = 1; i < drawnLayers.length; i++) {
                       allBounds.extend(drawnLayers[i].getBounds());
                     }
-                    map.fitBounds(allBounds, { padding: [30, 30] });
+                    var mapContainer = map.getContainer && map.getContainer();
+                    if (!mapContainer || mapContainer.clientWidth === 0 || mapContainer.clientHeight === 0) {
+                      window._pendingShapeFitBounds = allBounds;
+                      submitLayoutApi.ensureMapVisible();
+                    } else {
+                      map.invalidateSize({ animate: false });
+                      map.fitBounds(allBounds, { padding: [30, 30] });
+                    }
                   } catch(e) { /* bounds error */ }
                 }
-              } else if (draft.geojson && draft.geojson.type) {
+              } else if (entryScope === 'region' && draft.geojson && draft.geojson.type) {
                 // Legacy draft: single geometry object from old format
                 var layer = L.geoJSON(draft.geojson, { pmIgnore: false }).addTo(map);
                 if (layer.pm) { layer.pm.enable(); }
@@ -3464,14 +4248,22 @@
                 renderShapeList();
 
                 try {
-                  map.fitBounds(layer.getBounds(), { padding: [30, 30] });
+                  var b = layer.getBounds();
+                  var mc = map.getContainer && map.getContainer();
+                  if (!mc || mc.clientWidth === 0 || mc.clientHeight === 0) {
+                    window._pendingShapeFitBounds = b;
+                    submitLayoutApi.ensureMapVisible();
+                  } else {
+                    map.invalidateSize({ animate: false });
+                    map.fitBounds(b, { padding: [30, 30] });
+                  }
                 } catch(e) { /* bounds error */ }
               }
               bar.remove();
             });
 
             document.getElementById('draft-discard-btn').addEventListener('click', function() {
-              clearDraft();
+              clearDraft(entryScope);
               bar.remove();
             });
             }
@@ -3479,14 +4271,22 @@
         } catch(e) { /* corrupt draft, ignore */ }
       }
 
-      // Attach input listeners for auto-save
-      ['region-name', 'region-desc', 'region-country'].forEach(function(id) {
+      // Attach input listeners for auto-save (all editable fields)
+      ['region-name', 'region-desc', 'region-detail-desc', 'region-country', 'source-url'].forEach(function(id) {
         var el = document.getElementById(id);
         if (el) {
           el.addEventListener('input', debouncedSave);
           el.addEventListener('change', debouncedSave);
         }
       });
+
+      document.querySelectorAll('.scope-choice__opt input').forEach(function(input) {
+        input.addEventListener('change', debouncedSave);
+      });
+      var sourceChipsEl = document.getElementById('source-chips');
+      if (sourceChipsEl) {
+        sourceChipsEl.addEventListener('click', debouncedSave);
+      }
 
       // Listen to link row inputs for auto-save (delegated on container)
       var linkInputsContainer = document.getElementById('link-inputs');
@@ -3499,12 +4299,25 @@
         });
       }
 
-      // Hook into selectedTags changes — call after updateSelectedDisplay
+      // Hook into tags, proposed tags, and drawn shapes changes
       var _origUpdateSelected = updateSelectedDisplay;
       updateSelectedDisplay = function() {
         _origUpdateSelected();
         debouncedSave();
       };
+      var _origUpdateProposed = updateProposedDisplay;
+      updateProposedDisplay = function() {
+        _origUpdateProposed();
+        debouncedSave();
+      };
+      var _origRenderShapes = renderShapeList;
+      renderShapeList = function() {
+        _origRenderShapes();
+        debouncedSave();
+      };
+      if (typeof map !== 'undefined' && map && typeof map.on === 'function') {
+        map.on('pm:edit', debouncedSave);
+      }
     });
   })();
   </script>

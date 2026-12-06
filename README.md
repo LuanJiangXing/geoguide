@@ -28,32 +28,34 @@ Traditional GeoGuessr study materials rely on static, 100-page Google Docs and l
 
 ## Key Features
 
-- **Interactive Macro World Map & Heatmap**
-  - Real-time global coverage heatmap showing region counts across documented countries.
-  - Hover highlights with linked territorial relationships (e.g. Taiwan, Hong Kong, Macau integrated with China).
+- **Interactive World Map & Global 235-Country Coverage**
+  - Real-time coverage heatmap showing approved meta counts across countries, automatically ordered by meta count and latest activity.
+  - Hover highlights with linked territorial relationships (e.g., Taiwan, Hong Kong, and Macau integrated with China).
+  - Click any uncharted country on the map—or search all **235 countries/territories** in `/submit`—to contribute directly; the country unlocks automatically once its first meta is approved.
 - **High-Precision Vector Boundaries**
-  - **Polygons**: Golden-ratio color palette defining biomes, administrative divisions, and soil transitions.
-  - **Polylines**: Highway and road infrastructure meta (bollards, dashed lines, guardrails).
-  - **Dot Collapse**: Automatically collapses dense clusters into responsive pins at low zoom levels.
+  - **Polygons**: Golden-ratio color palette for biomes, administrative regions, and terrain/soil transitions.
+  - **Polylines**: Road and infrastructure metas (bollards, road markings, guardrails).
+  - **Dot Collapse**: Automatically collapses small or dense regions into clean pins at low zoom levels.
 - **360° Street View with Historical Captures**
-  - Embedded Google Street View iframe supporting specific `pano` capture IDs (historical coverage).
-  - Zero Google Maps JavaScript API quota burn on Street View navigation.
-- **Graceful Zero-Key Out-of-the-Box Experience**
-  - Works **100% out of the box** on OpenStreetMap (CartoDB tiles) without any API key required.
-  - If no Google Maps API key is configured, map browsing remains completely functional, with clear prompts to add an optional key for street view.
-- **Community Contribution & Review System**
-  - In-browser polygon/line editing, country-wide guide support, and **KML / GeoJSON import**.
-  - Review queue for community moderation (Approved, Changes Requested, Rejected).
-  - Community reaction system (GOAT, Heart, Useful, etc.) and 25-star **Contributor Constellation** showcase.
+  - Embedded Google Street View iframe with immediate initial mount and specific `pano` ID support for historical coverage.
+  - Zero Google Maps JavaScript API quota burn while browsing Street View.
+- **Zero-Key Out-of-the-Box Experience**
+  - Runs **100% out of the box** on OpenStreetMap / CartoDB tiles with no API key required.
+  - Adding an optional Google Maps API key enables embedded Street View and the Google Maps basemap toggle.
+- **Redesigned Submit Studio & Community Moderation**
+  - **Split-Pane Workspace**: Resizable, swappable map/form layout with in-browser polygon/polyline drawing, **KML / GeoJSON import**, popover tag selection, and separate auto-saved drafts for *Specific area* vs. *Whole country/region* scopes.
+  - **Auto-Detected Source Attribution**: Paste a link from Plonk It, RMRG, YouTube, Bilibili, Google Docs, Discord, or other sites to automatically recognize and badge the source.
+  - **Contextual Entry Points**: Quick `+ Add Meta` scope picker right on `/explore` alongside the country-wide guide star.
+  - **Moderation & Community Signals**: Review console (`Pending`, `Approved`, `Rejected`, `Flagged`, `Trash`) with batch review; six independent community reactions (GOAT, Heart, Useful, etc.) and a 25-star **Contributor Constellation**.
 - **Contributor Progression & Personalization**
-  - **7-Tier Contributor Journey**: Unlock milestone tiers, custom titles, and dual-slot avatar decorations with celebration modals.
-  - **Custom Avatars**: In-browser image upload with client-side canvas cropping and one-click reset to Discord avatar.
-- **Study Toolkit & Smooth Experience**
-  - **Country Scope & Filter Panels**: Toggle between current-country focus and global roaming, with slide-out tag and contributor filters.
-  - **Favorites Toolbar**: Sort by newest/oldest, filter by country with badge counts, and search by keyword.
-  - **Compare Mode**: Side-by-side comparison of two easily confused road segments or regions.
-  - **Instant Share Links**: Direct URLs (`/explore?country=...&region=...`) for instant post-game team debriefs.
-  - **Theme & Native UI**: WCAG-compliant Dark/Light mode switcher, native `<dialog>` prompts/notifications, and smooth panel transitions.
+  - **7-Tier Contributor Journey**: Unlock milestone tiers, custom titles, and dual-slot avatar decorations with celebration popups.
+  - **Custom Avatars**: In-browser image upload with client-side square cropping and one-click reset to Discord avatar.
+- **Study Toolkit & Polished Experience**
+  - **Country Scope & Filter Panels**: Switch between current-country focus and global roaming, paired with slide-out tag and contributor filters.
+  - **Favorites Toolbar**: Sort by newest/oldest, filter by country with counts, and search by keyword.
+  - **Compare Mode**: Side-by-side comparison of two easily confused regions or road clues.
+  - **Instant Share Links**: Direct URLs (`/explore?country=...&region=...`) with rich preview cards for fast team debriefs.
+  - **Theme & Native UI**: Light/Dark mode toggle, unified native `<dialog>` modals/notifications, and smooth panel transitions.
 
 ---
 
@@ -118,7 +120,7 @@ TURSO_TOKEN=your_turso_auth_token_here
 admin_password=your_secure_password
 ```
 
-> **Note**: For Google Maps, enable **Maps Embed API** and **Maps JavaScript API** in [Google Cloud Console](https://console.cloud.google.com/).
+> **Note**: For Google Maps, enable **Maps Embed API** and **Maps JavaScript API** in [Google Cloud Console](https://console.cloud.google.com/). See [`.env.example`](.env.example) for optional Discord OAuth2, super-admin, and DeepSeek translation variables.
 
 #### Step 3: Build & Run
 ```bash

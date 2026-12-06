@@ -14,11 +14,15 @@ var SOURCE_RULES = {
   plonkit:  /^https:\/\/(www\.)?plonkit\.net\/\S+$/,
   rmrg:     /^https:\/\/(www\.)?rmrg\.me\/\S+$/,
   geohints: /^https:\/\/(www\.)?geohints\.com\/\S+$/,
-  other:    /^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+\/\S+$/i
+  bilibili: /^https:\/\/((www\.|m\.)?bilibili\.com\/(video|read|opus|list|medialist|bangumi)\/\S+|space\.bilibili\.com\/\d+(\/\S*)?|b23\.tv\/[A-Za-z0-9_-]+\S*)$/i,
+  youtube:  /^https:\/\/((www\.|m\.)?youtube\.com\/(watch\?\S*v=[A-Za-z0-9_-]+\S*|playlist\?\S*list=[A-Za-z0-9_-]+\S*|(shorts|live|embed|channel|c|user)\/\S+|@[A-Za-z0-9_.-]+\S*)|youtu\.be\/[A-Za-z0-9_-]+\S*)$/i,
+  google:   /^https:\/\/(docs\.google\.com\/(document|spreadsheets|presentation|forms|drawings)\/\S+|drive\.google\.com\/(file\/d\/|drive\/|open\?id=|uc\?)\S+)$/i,
+  discord:  /^https:\/\/(((ptb\.|canary\.|www\.)?discord(app)?\.com\/(channels\/\d+\/\d+(\/\d+)?|invite\/[A-Za-z0-9-]+))|discord\.gg\/[A-Za-z0-9-]+)\S*$/i,
+  other:    /^https:\/\/([a-z0-9-]+\.)+[a-z]{2,}\/\S+$/i
 };
 
-// Accepted types, in display order. Kept in sync with the frontend chips.
-var SOURCE_TYPES = ['plonkit', 'rmrg', 'geohints', 'other'];
+// Accepted types (`geohints` retained for legacy submissions; hidden from /submit picker).
+var SOURCE_TYPES = ['plonkit', 'rmrg', 'geohints', 'bilibili', 'youtube', 'google', 'discord', 'other'];
 
 // Max length of a source URL. Longer than the 180-char link cap because
 // guide URLs (with path segments) are typically longer.

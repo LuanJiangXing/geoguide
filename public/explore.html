@@ -30,10 +30,13 @@
   <link rel="preconnect" href="https://unpkg.com" />
   <link rel="preconnect" href="https://cdn.jsdelivr.net" />
   <link rel="preconnect" href="https://cdnjs.cloudflare.com" />
+  <link rel="preconnect" href="https://www.google.com" />
+  <link rel="preconnect" href="https://maps.googleapis.com" />
+  <link rel="dns-prefetch" href="https://maps.gstatic.com" />
   <link rel="dns-prefetch" href="https://flagcdn.com" />
   <script src="js/theme.js?v=3"></script>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <link rel="stylesheet" href="css/style.css?v=195" />
+  <link rel="stylesheet" href="css/style.css?v=213" />
 </head>
 <body class="app-page">
   <nav class="nav">
@@ -86,13 +89,7 @@
       <div class="country-meta-entry" id="country-meta-entry" hidden>
         <button type="button" class="country-meta-entry__btn" id="country-meta-btn" hidden
                 aria-label="Country-wide guides">&#9733;</button>
-        <div class="country-meta-entry__empty" id="country-meta-empty" hidden>
-          <div class="country-meta-entry__empty-copy">
-            <span id="country-meta-empty-text"></span>
-            <span class="country-meta-entry__empty-sub">Be the first to chart this country’s overview</span>
-          </div>
-          <a href="/submit" id="country-meta-empty-link"></a>
-        </div>
+        <button type="button" class="country-meta-entry__add" id="country-add-meta-btn">+ Add Meta</button>
       </div>
 
       <output id="filter-status" class="sr-only" aria-live="polite"></output>
@@ -193,7 +190,7 @@
           <option value="">-- Select country / region --</option>
         </select>
         <div class="country-404__propose-hint">
-          Don’t see your country? <a href="/submit?action=propose" class="country-404__propose-link" id="country-404-propose">Propose a new country &rarr;</a>
+          <span id="country-404-propose-label">Want to unlock a new country?</span> <a href="/submit" class="country-404__propose-link" id="country-404-propose">Contribute the first meta &rarr;</a>
         </div>
       </div>
       <div class="country-404__actions">
@@ -204,22 +201,22 @@
   </div>
 
   <script src="js/decorations.js?v=2"></script>
-  <script src="js/auth.js?v=13"></script>
-  <script src="js/guest-gate.js?v=2"></script>
+  <script src="js/auth.js?v=17"></script>
+  <script src="js/guest-gate.js?v=5"></script>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://unpkg.com/leaflet-polylinedecorator@1.6.0/dist/leaflet.polylineDecorator.js"></script>
   <script src="https://unpkg.com/leaflet.gridlayer.googlemutant@0.16.0/dist/Leaflet.GoogleMutant.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.6/purify.min.js"></script>
   <script src="js/config.js?v=8"></script>
-  <script src="js/utils.js?v=31"></script>
-  <script src="js/map.js?v=88"></script>
+  <script src="js/utils.js?v=41"></script>
+  <script src="js/map.js?v=91"></script>
   <script src="js/basemap.js?v=4"></script>
   <script src="js/contributors.js?v=9"></script>
-  <script src="js/modal.js?v=66"></script>
+  <script src="js/modal.js?v=69"></script>
   <script src="js/compare.js?v=11"></script>
   <script src="js/search.js?v=13"></script>
-  <script src="js/app.js?v=16"></script>
+  <script src="js/app.js?v=17"></script>
   <script>
   // Fetch tags from the API and render the filter panel:
   // one icon button (with a selected-count badge) opening a panel with one column per category.

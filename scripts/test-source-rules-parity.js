@@ -21,7 +21,7 @@ const ROOT = path.resolve(__dirname, '..');
 const SERVER_FILE = path.join(ROOT, 'api', '_lib', 'source.js');
 const CLIENT_FILE = path.join(ROOT, 'public', 'js', 'utils.js');
 
-const TYPE_ORDER = ['plonkit', 'rmrg', 'geohints', 'other'];
+const TYPE_ORDER = ['plonkit', 'rmrg', 'geohints', 'bilibili', 'youtube', 'google', 'discord', 'other'];
 
 function extractRules(file) {
   const src = fs.readFileSync(file, 'utf8');
@@ -83,7 +83,7 @@ function main() {
     console.error('\nSOURCE_RULES parity FAILED — sync api/_lib/source.js and public/js/utils.js');
     return 1;
   }
-  console.log('\nSOURCE_RULES parity OK (4/4 rules identical)');
+  console.log('\nSOURCE_RULES parity OK (' + TYPE_ORDER.length + '/' + TYPE_ORDER.length + ' rules identical)');
   return 0;
 }
 

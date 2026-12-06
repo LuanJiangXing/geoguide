@@ -74,7 +74,8 @@ const probe = () => {
   };
   const overlaps = (a, b) => !!a && !!b && a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
   const star = rect('#country-meta-btn');
-  const empty = rect('#country-meta-empty');
+  const addBtn = rect('#country-add-meta-btn');
+  const wrapBox = rect('#country-meta-entry');
   const tools = rect('.map-tools');
   const basemap = rect('.basemap-switch');
   const searchField = (() => {
@@ -88,16 +89,16 @@ const probe = () => {
   return {
     wrapHidden: wrap ? wrap.hidden : null,
     shifted: wrap ? wrap.classList.contains('is-shifted') : null,
-    star, empty, tools, basemap, searchField,
-    starOverlapsTools: overlaps(star, tools),
-    starOverlapsBasemap: overlaps(star, basemap),
-    starOverlapsSearch: overlaps(star, searchField),
-    starCentered: star ? Math.abs(star.cx - Math.round(mapRect.left + mapRect.width / 2)) <= 2 : null,
+    star, addBtn, wrapBox, tools, basemap, searchField,
+    starOverlapsTools: overlaps(wrapBox, tools),
+    starOverlapsBasemap: overlaps(wrapBox, basemap),
+    starOverlapsSearch: overlaps(wrapBox, searchField),
+    wrapCentered: wrapBox ? Math.abs(wrapBox.cx - Math.round(mapRect.left + mapRect.width / 2)) <= 2 : null,
     // 相对**地图顶边**的偏移。getBoundingClientRect 是视口坐标，里面含了 69px 的导航栏，
     // 直接拿 star.y 跟 10 比会永远失败。
-    starTopOffset: star ? star.y - Math.round(mapRect.top) : null,
-    emptyText: (document.getElementById('country-meta-empty-text') || {}).textContent || null,
-    emptyHref: (document.getElementById('country-meta-empty-link') || {}).getAttribute('href') || null,
+    starTopOffset: wrapBox ? wrapBox.y - Math.round(mapRect.top) : null,
+    addBtnText: (document.getElementById('country-add-meta-btn') || {}).textContent || null,
+    addBtnCountry: (document.getElementById('country-add-meta-btn') || {})._countryId || null,
     metaIds: (document.getElementById('country-meta-btn') || {})._countryMetaIds || null,
     modalOpen: (() => { const m = document.getElementById('modal'); return !!m && !m.hidden; })(),
     modalTitle: (document.getElementById('modal-title') || {}).textContent || '',
@@ -172,11 +173,12 @@ const probe = () => {
   let s = await page.evaluate(probe);
   check('A1 japan 有国家范围条目 → 浮层可见', s.wrapHidden === false, String(s.wrapHidden));
   check('A2 星标可见', !!s.star, JSON.stringify(s.star));
-  check('A3 星标贴地图顶部正中', s.starCentered === true && s.starTopOffset !== null && s.starTopOffset <= 16,
-    JSON.stringify({ centered: s.starCentered, topOffset: s.starTopOffset }));
-  check('A4 星标不与左上工具列重叠', s.starOverlapsTools === false, JSON.stringify({ star: s.star, tools: s.tools }));
-  check('A5 星标不与右上 basemap 切换重叠', s.starOverlapsBasemap === false, JSON.stringify({ star: s.star, basemap: s.basemap }));
-  check('A6 空态不显示', s.empty === null, JSON.stringify(s.empty));
+  check('A3 入口贴地图顶部正中', s.wrapCentered === true && s.starTopOffset !== null && s.starTopOffset <= 16,
+    JSON.stringify({ centered: s.wrapCentered, topOffset: s.starTopOffset }));
+  check('A4 入口不与左上工具列重叠', s.starOverlapsTools === false, JSON.stringify({ wrapBox: s.wrapBox, tools: s.tools }));
+  check('A5 入口不与右上 basemap 切换重叠', s.starOverlapsBasemap === false, JSON.stringify({ wrapBox: s.wrapBox, basemap: s.basemap }));
+  check('A6 + Add Meta 按钮与星标共存可见', !!s.addBtn && s.addBtnText.trim() === '+ Add Meta' && s.addBtnCountry === 'japan',
+    JSON.stringify({ addBtn: s.addBtn, text: s.addBtnText, country: s.addBtnCountry }));
   check('A7 按钮上挂了该国的 id 列表', Array.isArray(s.metaIds) && s.metaIds.length === 2, JSON.stringify(s.metaIds));
 
   // --- B. click → modal + tab bar (2 entries) ----------------------------------------------------
@@ -235,13 +237,21 @@ const probe = () => {
   await page.evaluate(() => window.closeModal());
   await page.waitForFunction(() => document.getElementById('modal').hidden, null, { timeout: 5000 });
 
-  // --- C. a country with NO country-wide entries → empty state -----------------------------------
+  // --- C. a country with NO country-wide entries → only + Add Meta -------------------------------
   await open('/explore.html?country=canada');
   s = await page.evaluate(probe);
   check('C1 canada 没有国家范围条目 → 星标隐藏', s.star === null, JSON.stringify(s.star));
-  check('C2 显示鼓励文案', s.empty !== null && /no country-wide meta/i.test(s.emptyText || ''), JSON.stringify(s.emptyText));
-  check('C3 链接指向提交页并预选了该国', s.emptyHref === '/submit?country=canada&scope=country', String(s.emptyHref));
-  check('C4 空态也不与工具列重叠', !s.empty || (s.empty.x > s.tools.x + s.tools.w), JSON.stringify({ empty: s.empty, tools: s.tools }));
+  check('C2 只显示极简 + Add Meta 按钮且居中', !!s.addBtn && s.addBtnText.trim() === '+ Add Meta' && s.addBtnCountry === 'canada' && s.wrapCentered === true,
+    JSON.stringify({ addBtn: s.addBtn, text: s.addBtnText, country: s.addBtnCountry, centered: s.wrapCentered }));
+  check('C3 点击 + Add Meta 打开标准 GeoUI.modal 二选一弹窗', await (async () => {
+    await page.click('#country-add-meta-btn');
+    await page.waitForSelector('dialog#explore-add-meta-dialog[open] .scope-choice', { timeout: 5000 });
+    const scopes = await page.evaluate(() => Array.from(document.querySelectorAll('#explore-add-meta-dialog .scope-choice__opt')).map((el) => el.getAttribute('data-scope')));
+    await page.click('#explore-add-meta-dialog .gg-dialog__close');
+    await page.waitForSelector('dialog#explore-add-meta-dialog[open]', { state: 'detached', timeout: 5000 });
+    return JSON.stringify(scopes) === JSON.stringify(['region', 'country']);
+  })());
+  check('C4 + Add Meta 不与工具列重叠', !s.addBtn || (s.addBtn.x > s.tools.x + s.tools.w), JSON.stringify({ addBtn: s.addBtn, tools: s.tools }));
 
   // --- D. exactly ONE entry → no tab bar ---------------------------------------------------------
   await open('/explore.html?country=kenya');
@@ -297,8 +307,8 @@ const probe = () => {
   await page.waitForFunction(() => document.getElementById('map-search-toggle').getAttribute('aria-expanded') === 'false', null, { timeout: 5000 });
   await page.waitForTimeout(400);
   const narrowReset = await page.evaluate(probe);
-  check('G5 收起搜索后回到正中', narrowReset.shifted === false && narrowReset.starCentered === true,
-    JSON.stringify({ shifted: narrowReset.shifted, centered: narrowReset.starCentered }));
+  check('G5 收起搜索后回到正中', narrowReset.shifted === false && narrowReset.wrapCentered === true,
+    JSON.stringify({ shifted: narrowReset.shifted, centered: narrowReset.wrapCentered }));
 
   // G6/G7 — 宽屏上搜索框够不着正中，入口**不许**下移。
   // 这条是回归:让位规则早先只看 aria-expanded、不看几何,于是 1280 宽下点放大镜星标也会
